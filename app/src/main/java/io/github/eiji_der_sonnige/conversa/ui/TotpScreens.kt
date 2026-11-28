@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -91,14 +92,30 @@ fun TotpSetupScreen(vm: MainViewModel, m: Messenger, secret: String) {
             style = MaterialTheme.typography.bodyLarge
         )
         TextButton({ copyToClipboard(ctx, "2FA", secret, sensitive = true) }) { Text(stringResource(R.string.copy_key)) }
-        // Authenticator auf demselben Gerät: otpauth-Link direkt öffnen.
-        TextButton({
-            try {
-                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri)))
-            } catch (_: Exception) {
-                android.widget.Toast.makeText(ctx, ctx.getString(R.string.no_authenticator), android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }) { Text(stringResource(R.string.open_authenticator)) }
+        // Authenticator auf demselben Gerät: otpauth-Link öffnen. Jede App, die das Schema
+        // otpauth registriert, könnte das Geheimnis erhalten (Sicherheitsfund M5). Deshalb
+        // erst warnen und dann immer die Android-Auswahl zeigen, nie still eine Standard-App.
+        var warnOpen by remember { mutableStateOf(false) }
+        TextButton({ warnOpen = true }) { Text(stringResource(R.string.open_authenticator)) }
+        if (warnOpen) {
+            AlertDialog(
+                onDismissRequest = { warnOpen = false },
+                title = { Text(stringResource(R.string.open_authenticator)) },
+                text = { Text(stringResource(R.string.open_authenticator_warn)) },
+                confirmButton = {
+                    TextButton({
+                        warnOpen = false
+                        val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+                        try {
+                            ctx.startActivity(android.content.Intent.createChooser(view, ctx.getString(R.string.choose_authenticator)))
+                        } catch (_: Exception) {
+                            android.widget.Toast.makeText(ctx, ctx.getString(R.string.no_authenticator), android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text(stringResource(R.string.open_authenticator_go)) }
+                },
+                dismissButton = { TextButton({ warnOpen = false }) { Text(stringResource(R.string.cancel)) } }
+            )
+        }
         Text(stringResource(R.string.twofa_step2))
         CodeField(code) { code = it }
         Button({ vm.confirmTotpSetup(secret, code) }, Modifier.fillMaxWidth(), enabled = code.length == 6) {

@@ -200,6 +200,9 @@
     <string name="notif_new_message">New encrypted message</string>
     <string name="open">Open</string>
     <string name="open_authenticator">Open in authenticator app</string>
+    <string name="open_authenticator_warn">The link contains your 2FA secret. Whichever app you pick next will receive it. Only choose an authenticator app you trust. It is safer to scan the QR code with another device or to enter the key by hand.</string>
+    <string name="open_authenticator_go">Continue to app selection</string>
+    <string name="choose_authenticator">Choose authenticator app</string>
     <string name="options">Options</string>
     <string name="oss_licenses">Open-source licenses</string>
     <string name="oss_text">Conversa uses open-source software. Tap an entry to read the full text.</string>
