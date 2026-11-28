@@ -25,6 +25,13 @@ object GiftWrap {
 
     private fun randomPast(): Long = Event.now() - secureRandom.nextInt(2 * 24 * 3600)
 
+    /**
+     * Ablaufzeit (NIP-40) frühestens nach [minSeconds], zufällig um bis zu [spreadSeconds] später.
+     * So lässt sich aus der Ablaufzeit nicht der genaue Sendezeitpunkt zurückrechnen (Sicherheitsfund M3).
+     */
+    fun fuzzyExpiration(minSeconds: Long, spreadSeconds: Int): Long =
+        Event.now() + minSeconds + secureRandom.nextInt(spreadSeconds + 1)
+
     fun rumor(senderPub: String, kind: Int, tags: List<List<String>>, content: String): Event =
         Event.unsigned(senderPub, kind, tags, content)
 
@@ -41,7 +48,10 @@ object GiftWrap {
         return Event.sign(
             ephemeral, KIND_WRAP, tags,
             Nip44.encrypt(seal.toJson().toString(), Nip44.conversationKey(ephemeral, recipient)),
-            if (expiration != null) Event.now() else randomPast()
+            // Immer zufällig in der Vergangenheit, auch bei Bestätigungen und Signalen: Ein genauer
+            // Zeitstempel würde sie für Relays von normalen Nachrichten unterscheidbar machen (M3).
+            // Die Empfänger prüfen die Aktualität am Rumor, nicht am Gift Wrap.
+            randomPast()
         )
     }
 

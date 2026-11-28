@@ -338,8 +338,8 @@ class Messenger(
             ids.chunked(MAX_IDS_PER_EVENT).forEach { chunk ->
                 val tags = listOf(listOf("p", peer)) + chunk.map { listOf("e", it) }
                 val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_RECEIPT, tags, "read")
-                // Bestätigungen löschen die Relays nach 30 Tagen (NIP-40). Sie gehen nur an den Partner.
-                relays.publish(GiftWrap.wrap(rumor, identity.privKey, peer, expiration = Event.now() + 30L * 24 * 3600))
+                // Bestätigungen löschen die Relays nach 30 bis 37 Tagen (NIP-40, zufällig wegen M3). Sie gehen nur an den Partner.
+                relays.publish(GiftWrap.wrap(rumor, identity.privKey, peer, expiration = GiftWrap.fuzzyExpiration(30L * 24 * 3600, 7 * 24 * 3600)))
             }
         }
     }
@@ -499,7 +499,7 @@ class Messenger(
 
     private suspend fun sendSignal(peer: String, payload: JSONObject) = withContext(Dispatchers.Default) {
         val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_SIGNAL, listOf(listOf("p", peer)), payload.toString())
-        relays.publish(GiftWrap.wrap(rumor, identity.privKey, peer, expiration = Event.now() + 120))
+        relays.publish(GiftWrap.wrap(rumor, identity.privKey, peer, expiration = GiftWrap.fuzzyExpiration(120, 180)))
     }
 
     // ------------------------------------------------------------------ Kontakte & Konto (dezentral)

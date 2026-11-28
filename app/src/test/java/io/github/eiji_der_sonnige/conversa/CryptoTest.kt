@@ -87,4 +87,20 @@ class CryptoTest {
         assertEquals(null, GiftWrap.unwrap(parsed, key(13)))
         assertEquals(bobPub, "${bobPub}".hexToBytes().toHex())
     }
+
+    @Test
+    fun expiringWrapHasRandomPastTimestamp() {
+        // M3: Auch Bestätigungen/Signale (mit Ablaufzeit) tragen einen zufälligen Zeitstempel der letzten zwei Tage.
+        val alice = key(11)
+        val bobPub = Secp256k1.pubKeyXOnly(key(12)).toHex()
+        val rumor = GiftWrap.rumor(Secp256k1.pubKeyXOnly(alice).toHex(), GiftWrap.KIND_RECEIPT, listOf(listOf("p", bobPub)), "read")
+        repeat(20) {
+            val now = Event.now()
+            val exp = GiftWrap.fuzzyExpiration(120, 180)
+            assertTrue(exp in now + 120..now + 301)
+            val wrap = GiftWrap.wrap(rumor, alice, bobPub, expiration = exp)
+            assertTrue(wrap.createdAt in now - 2 * 24 * 3600..now)
+            assertEquals(listOf(exp.toString()), wrap.tagValues("expiration"))
+        }
+    }
 }
