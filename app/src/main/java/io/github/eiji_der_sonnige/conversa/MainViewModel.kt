@@ -328,8 +328,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Einstellungen ohne Netzwerkbezug: werden sofort übernommen, ohne die Verbindungen neu aufzubauen. */
-    fun saveLocalSettings(readReceipts: Boolean, background: Boolean) {
-        val s = _settings.value.copy(readReceipts = readReceipts, background = background)
+    fun saveLocalSettings(
+        readReceipts: Boolean,
+        background: Boolean,
+        autoLoadMedia: Boolean = _settings.value.autoLoadMedia,
+    ) {
+        val s = _settings.value.copy(readReceipts = readReceipts, background = background, autoLoadMedia = autoLoadMedia)
         viewModelScope.launch(Dispatchers.IO) {
             AppSettings.save(ctx, s)
             _settings.value = s

@@ -16,6 +16,8 @@ data class AppSettings(
     val readReceipts: Boolean = true,
     /** Hintergrunddienst: bleibt mit den Relays verbunden, auch wenn die App nicht geöffnet ist. */
     val background: Boolean = false,
+    /** Bilder und Sprachnachrichten angenommener Kontakte sofort laden. Aus: erst nach Tippen. */
+    val autoLoadMedia: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("relays", JSONArray(relays))
@@ -23,6 +25,7 @@ data class AppSettings(
         .put("turnUrl", turnUrl).put("turnUser", turnUser).put("turnPass", turnPass)
         .put("relayOnly", relayOnlyCalls).put("tor", useTor)
         .put("receipts", readReceipts).put("background", background)
+        .put("autoMedia", autoLoadMedia)
 
     companion object {
         val DEFAULT_RELAYS = listOf(
@@ -55,6 +58,7 @@ data class AppSettings(
                 useTor = o.optBoolean("tor"),
                 readReceipts = o.optBoolean("receipts", true),
                 background = o.optBoolean("background", false),
+                autoLoadMedia = o.optBoolean("autoMedia", true),
             )
         }
 

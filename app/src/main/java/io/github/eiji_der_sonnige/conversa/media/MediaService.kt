@@ -118,7 +118,11 @@ class MediaService(
             cached.readBytes()
         } else {
             require(media.url.startsWith("https://")) { "Unsichere URL" }
-            val candidates = listOf(media.url) + servers().map { it.trimEnd('/') + "/" + media.sha256 }
+            // Zuerst die eigenen Blossom-Server über den Hash fragen: Die Absender-URL könnte auf einen
+            // Server des Absenders zeigen, der so IP-Adresse und Uhrzeit erführe (Sicherheitsfund M4).
+            // Die Absender-URL bleibt nur Rückfallebene. Blossom-Inhalte sind inhaltsadressiert,
+            // der SHA-256-Vergleich unten stellt die Echtheit sicher.
+            val candidates = (servers().map { it.trimEnd('/') + "/" + media.sha256 } + media.url).distinct()
             var data: ByteArray? = null
             for (u in candidates) {
                 val d = fetch(u) ?: continue

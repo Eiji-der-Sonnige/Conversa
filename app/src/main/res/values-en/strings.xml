@@ -164,6 +164,10 @@
     <string name="license">License</string>
     <string name="load_image_unknown">🖼 Load image from unknown sender</string>
     <string name="load_voice_unknown">🎤 Load voice message from unknown sender</string>
+    <string name="load_image">🖼 Load image</string>
+    <string name="load_voice">🎤 Load voice message</string>
+    <string name="auto_load_media">Load media automatically</string>
+    <string name="auto_load_media_text">Images and voice messages from contacts load right away, first via your own media servers. When off, Conversa loads them only after you tap. Media from unknown senders never loads automatically.</string>
     <string name="local_data">Local data</string>
     <string name="login">Log in</string>
     <string name="login_info">No server, no email, no phone number. Your secret key is computed only on this device from username + password. You log in on any device with the same credentials.\n\n⚠ The password cannot be reset. If you lose it, the account is lost. Choose a long, unique password.</string>

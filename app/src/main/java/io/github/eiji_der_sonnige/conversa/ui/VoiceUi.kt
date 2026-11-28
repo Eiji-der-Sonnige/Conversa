@@ -121,13 +121,15 @@ fun formatDuration(ms: Long): String {
 }
 
 @Composable
-fun VoiceMessage(player: VoicePlayer, msg: ChatMessage, trusted: Boolean, onError: (String) -> Unit) {
+fun VoiceMessage(player: VoicePlayer, msg: ChatMessage, trusted: Boolean, autoLoad: Boolean, onError: (String) -> Unit) {
     val media = msg.media ?: return
     val scope = rememberCoroutineScope()
     // Wie bei Bildern: Bei Nachrichtenanfragen erst nach Tippen laden (sonst IP-Leck an den Server des Absenders).
-    var allowed by remember(media.sha256) { mutableStateOf(trusted) }
+    var allowed by remember(media.sha256) { mutableStateOf(trusted && autoLoad) }
     if (!allowed) {
-        TextButton({ allowed = true }) { Text(stringResource(R.string.load_voice_unknown)) }
+        TextButton({ allowed = true }) {
+            Text(stringResource(if (trusted) R.string.load_voice else R.string.load_voice_unknown))
+        }
         return
     }
     val active = player.playingId == msg.id

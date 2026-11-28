@@ -321,6 +321,7 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
                     MessageBubble(
                         m, player, msg,
                         trusted = (if (isGroup) group?.accepted == true else contact?.accepted == true) || msg.fromMe,
+                        autoLoadMedia = settings.autoLoadMedia,
                         senderName = if (isGroup && !msg.fromMe) memberName(msg.sender) else null,
                         showRead = settings.readReceipts,
                         onRetry = { vm.resend(msg) },
@@ -475,6 +476,7 @@ private fun MessageBubble(
     player: VoicePlayer,
     msg: ChatMessage,
     trusted: Boolean,
+    autoLoadMedia: Boolean,
     senderName: String?,
     showRead: Boolean,
     onRetry: () -> Unit,
@@ -500,8 +502,8 @@ private fun MessageBubble(
                     }
                     when {
                         msg.media == null -> Text(msg.text)
-                        msg.type == MsgType.IMAGE -> EncryptedImage(m, msg, trusted)
-                        msg.type == MsgType.AUDIO -> VoiceMessage(player, msg, trusted, onError)
+                        msg.type == MsgType.IMAGE -> EncryptedImage(m, msg, trusted, autoLoadMedia || mine)
+                        msg.type == MsgType.AUDIO -> VoiceMessage(player, msg, trusted, autoLoadMedia || mine, onError)
                         msg.type == MsgType.VIDEO -> Row(
                             Modifier.clickable(onClick = onPlay).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -602,16 +604,19 @@ private fun StatusIcon(status: MsgStatus, showRead: Boolean, onRetry: () -> Unit
 }
 
 @Composable
-private fun EncryptedImage(m: Messenger, msg: ChatMessage, trusted: Boolean) {
+private fun EncryptedImage(m: Messenger, msg: ChatMessage, trusted: Boolean, autoLoad: Boolean) {
     val media = msg.media ?: return
     var bmp by remember(media.sha256) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(media.sha256) { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     // Bei Nachrichtenanfragen erst nach ausdrücklichem Tippen laden: Der Link stammt vom Absender,
     // und schon der Abruf würde dem dortigen Server die eigene IP-Adresse verraten.
-    var allowed by remember(media.sha256) { mutableStateOf(trusted) }
+    // Ist „Medien automatisch laden“ aus, gilt das auch für angenommene Kontakte.
+    var allowed by remember(media.sha256) { mutableStateOf(trusted && autoLoad) }
     if (!allowed) {
-        TextButton({ allowed = true }) { Text(stringResource(R.string.load_image_unknown)) }
+        TextButton({ allowed = true }) {
+            Text(stringResource(if (trusted) R.string.load_image else R.string.load_image_unknown))
+        }
         return
     }
     LaunchedEffect(media.sha256) {

@@ -165,6 +165,10 @@
     <string name="license">Lizenz</string>
     <string name="load_image_unknown">🖼 Bild von unbekanntem Absender laden</string>
     <string name="load_voice_unknown">🎤 Sprachnachricht von unbekanntem Absender laden</string>
+    <string name="load_image">🖼 Bild laden</string>
+    <string name="load_voice">🎤 Sprachnachricht laden</string>
+    <string name="auto_load_media">Medien automatisch laden</string>
+    <string name="auto_load_media_text">Bilder und Sprachnachrichten von Kontakten werden sofort geladen, zuerst über deine eigenen Medien-Server. Ist es aus, lädt Conversa erst nach Tippen. Von Unbekannten wird nie automatisch geladen.</string>
     <string name="local_data">Lokale Daten</string>
     <string name="login">Anmelden</string>
     <string name="login_info">Kein Server, keine E-Mail, keine Telefonnummer. Dein geheimer Schlüssel wird nur auf diesem Gerät aus Benutzername + Passwort berechnet. Mit denselben Daten meldest du dich auf jedem Gerät an.\n\n⚠ Das Passwort kann nicht zurückgesetzt werden. Verlierst du es, ist das Konto verloren. Wähle ein langes, einzigartiges Passwort.</string>

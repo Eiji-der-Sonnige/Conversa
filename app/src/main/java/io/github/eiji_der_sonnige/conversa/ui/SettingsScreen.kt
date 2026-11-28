@@ -126,6 +126,14 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
                 )
                 if (current.background) BatteryOptimizationRow()
                 HorizontalDivider()
+                SwitchRow(stringResource(R.string.auto_load_media), current.autoLoadMedia) {
+                    vm.saveLocalSettings(readReceipts = current.readReceipts, background = current.background, autoLoadMedia = it)
+                }
+                Text(
+                    stringResource(R.string.auto_load_media_text),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                HorizontalDivider()
                 BlockedRow(m)
             }
 
