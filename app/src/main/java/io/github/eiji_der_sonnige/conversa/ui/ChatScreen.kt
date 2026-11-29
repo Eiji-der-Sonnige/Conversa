@@ -2,7 +2,7 @@ package io.github.eiji_der_sonnige.conversa.ui
 
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import io.github.eiji_der_sonnige.conversa.data.gidOf
 import io.github.eiji_der_sonnige.conversa.data.isGroupChat
 import androidx.compose.material.icons.filled.Groups
@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -114,6 +115,8 @@ import java.io.File
 @Composable
 fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
     val ctx = LocalContext.current
+    // Texte über LocalResources: werden bei Konfigurationswechseln (z. B. Sprache) korrekt neu gelesen.
+    val resources = LocalResources.current
     val contacts by m.store.contacts.collectAsState()
     val all by m.store.messages.collectAsState()
     val settings by vm.settings.collectAsState()
@@ -149,12 +152,12 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
     fun stopAndSend() {
         val res = recorder.stop()
         recording = false
-        if (res == null) vm.showError(ctx.getString(R.string.rec_too_short)) else vm.sendVoice(peer, res.first, res.second)
+        if (res == null) vm.showError(resources.getString(R.string.rec_too_short)) else vm.sendVoice(peer, res.first, res.second)
     }
 
     fun startRecording() {
         if (m.calls.state.value != CallState.Idle) {
-            vm.showError(ctx.getString(R.string.not_during_call))
+            vm.showError(resources.getString(R.string.not_during_call))
             return
         }
         player.release()
@@ -163,7 +166,7 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
             recorder.start(onMaxReached = { stopAndSend() })
             recording = true
         } catch (e: Exception) {
-            vm.showError(ctx.getString(R.string.mic_unavailable))
+            vm.showError(resources.getString(R.string.mic_unavailable))
         }
     }
 
@@ -211,7 +214,7 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
     }
     var attachMenu by remember { mutableStateOf(false) }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) startRecording() else vm.showError(ctx.getString(R.string.mic_needed))
+        if (ok) startRecording() else vm.showError(resources.getString(R.string.mic_needed))
     }
     val callPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         val video = pendingCallVideo ?: return@rememberLauncherForActivityResult
@@ -251,7 +254,7 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
                         Text(displayName ?: stringResource(R.string.chat), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (group != null) {
                             val n = group.state.members.size
-                            Text(LocalContext.current.resources.getQuantityString(R.plurals.member_count, n, n) +
+                            Text(LocalResources.current.getQuantityString(R.plurals.member_count, n, n) +
                                 " · " + stringResource(R.string.e2e_encrypted), style = MaterialTheme.typography.labelSmall)
                         } else {
                             Text(stringResource(R.string.e2e_encrypted), style = MaterialTheme.typography.labelSmall)
@@ -326,7 +329,7 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
                         showRead = settings.readReceipts,
                         onRetry = { vm.resend(msg) },
                         onPlay = { videoToPlay = msg },
-                        onCopy = { copyToClipboard(ctx, ctx.getString(R.string.message_hint), msg.text, sensitive = true) },
+                        onCopy = { copyToClipboard(ctx, resources.getString(R.string.message_hint), msg.text, sensitive = true) },
                         onDelete = { deleteMsg = msg },
                         onError = { vm.showError(it) },
                     )
@@ -564,7 +567,7 @@ private fun FileMessage(m: Messenger, msg: ChatMessage, trusted: Boolean, onErro
     }
     val name = media.name.ifEmpty { stringResource(R.string.file_unnamed) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.InsertDriveFile, null, Modifier.size(36.dp))
+        Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null, Modifier.size(36.dp))
         Column(Modifier.padding(horizontal = 8.dp).widthIn(max = 170.dp)) {
             Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(android.text.format.Formatter.formatShortFileSize(ctx, media.size) + " · " + media.mime.take(40),

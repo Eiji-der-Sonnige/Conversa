@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -74,6 +75,7 @@ fun TotpVerifyScreen(vm: MainViewModel, s: Screen.TotpVerify) {
 @Composable
 fun TotpSetupScreen(vm: MainViewModel, m: Messenger, secret: String) {
     val ctx = LocalContext.current
+    val resources = LocalResources.current
     var code by remember { mutableStateOf("") }
     val uri = remember(secret) { Totp.uri(secret, m.identity.username) }
     BackHandler { vm.navigate(Screen.Settings) }
@@ -107,9 +109,9 @@ fun TotpSetupScreen(vm: MainViewModel, m: Messenger, secret: String) {
                         warnOpen = false
                         val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
                         try {
-                            ctx.startActivity(android.content.Intent.createChooser(view, ctx.getString(R.string.choose_authenticator)))
+                            ctx.startActivity(android.content.Intent.createChooser(view, resources.getString(R.string.choose_authenticator)))
                         } catch (_: Exception) {
-                            android.widget.Toast.makeText(ctx, ctx.getString(R.string.no_authenticator), android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(ctx, resources.getString(R.string.no_authenticator), android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }) { Text(stringResource(R.string.open_authenticator_go)) }
                 },
