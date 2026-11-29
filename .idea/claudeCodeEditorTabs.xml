@@ -1,21 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
   <component name="ClaudeCodeEditorTabs">
-    <option name="activeSessionId" value="f5f6f58a-5498-4712-90da-b13c50a23cf0" />
+    <option name="activeSessionId" value="a7d6744f-7c29-4dd0-b3c1-ab85eba0a922" />
     <option name="openSessionIds">
       <list>
         <option value="c6f18e14-ec3a-44cd-b81e-432b9f83f359" />
         <option value="f5f6f58a-5498-4712-90da-b13c50a23cf0" />
+        <option value="a7d6744f-7c29-4dd0-b3c1-ab85eba0a922" />
       </list>
     </option>
     <option name="sessionPaths">
       <map>
+        <entry key="a7d6744f-7c29-4dd0-b3c1-ab85eba0a922" value="/sessions/80b5cbb1-85f0-4a9b-a17c-e3a7de5c3a95" />
         <entry key="c6f18e14-ec3a-44cd-b81e-432b9f83f359" value="/sessions/9513dd2a-f56e-4e0b-bccb-ad442e7fcb40" />
         <entry key="f5f6f58a-5498-4712-90da-b13c50a23cf0" value="/sessions/c6401a49-b24e-4509-88bd-a1a3ee803e98" />
       </map>
     </option>
     <option name="sessionTitles">
       <map>
+        <entry key="a7d6744f-7c29-4dd0-b3c1-ab85eba0a922" value="Security fixes M3–M6 H1" />
         <entry key="c6f18e14-ec3a-44cd-b81e-432b9f83f359" value="Conversa Projektstand v1.3.0" />
         <entry key="f5f6f58a-5498-4712-90da-b13c50a23cf0" value="Conversa Übergabe Stand 28.11.2026" />
       </map>

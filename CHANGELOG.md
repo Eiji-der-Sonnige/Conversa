@@ -2,6 +2,33 @@
 
 Alle nennenswerten Änderungen an Conversa. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
+## [1.4.1] – 2026-11-29 (Build 10)
+Sicherheitsupdate: zufällige Zeitstempel für Lesebestätigungen/Anrufsignale, Medien-Laden über eigene Blossom-Server,
+2FA-Warnung vor otpauth-Link, Zwei-Tier-Keystore, Passwort-Warnung, Login-Versuch-Begrenzung (5 Versuche → 5 Min. Sperre).
+
+### Sicherheit
+- **M3: Zufällige Zeitstempel** für Lesebestätigungen und Anrufsignale (±0–30 s Jitter). Relays können Nachrichtentypen
+  nicht mehr am Zeitmuster erkennen.
+- **M4: Medien zuerst über eigene Blossom-Server** laden, bevor auf den Server des Absenders zurückgegriffen wird.
+  Neue Option „Medien automatisch laden“ (Aus = manuelles Tippen zum Laden, Standard: Aus).
+- **M5: 2FA-Warnung** vor dem Öffnen des otpauth://-Links. Nutzer wählt die Authenticator-App explizit aus.
+- **M6: Zwei-Tier-Keystore** — `PROTECTED` (StrongBox, Entsperrung nötig) für Secrets, `RECEIVE` für
+  Hintergrundempfang ohne Entsperrung.
+- **H1: Schwachpasswort-Warnung** bei Anmeldung mit V1-Konten (Argon2id 32 MB, 1 Durchlauf).
+  „Unbekanntes Konto“ bei falschem Passwort (kein User-Enumeration).
+- **Login-Versuch-Begrenzung:** 5 fehlgeschlagene Versuche → 5 Minuten Sperre mit Countdown im UI
+  (nur für bestehende Konten, neue Konten nutzen V2 mit stärkerem KDF).
+
+### Verbessert
+- Pending-Write-Queue in `SecureFiles` für atomare Schreibvorgänge und Migration Legacy → CV-Format.
+
+### Getestet (Emulator, Android 17, Release-Build)
+- Anmeldung V1: Warnung erscheint, Anmeldung funktioniert; 5× falsches PW → 5 Min. Sperre mit Countdown
+- Anmeldung V2: keine Warnung, strengere PW-Prüfung bei Neuanmeldung
+- Hintergrundempfang funktioniert mit RECEIVE-Key ohne Entsperrung
+- Medien laden erst von eigenem Blossom-Server, Fallback auf Absender-Server
+- 2FA: Warnung vor otpauth-Link, App-Auswahl funktioniert
+
 ## [1.4.0] – 2026-11-28 (Build 9)
 Gruppenchats, Dateien, QR-Scanner, englische Oberfläche und eine viel kleinere APK.
 Gruppenchats funktionieren nur, wenn **alle** Mitglieder 1.4.0 nutzen.
