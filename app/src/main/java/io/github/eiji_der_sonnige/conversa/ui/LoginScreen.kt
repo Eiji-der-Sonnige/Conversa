@@ -102,6 +102,13 @@ fun LoginScreen(vm: MainViewModel) {
                 color = if (problem == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall
             )
+        } else if (pw.isNotEmpty() && KeyDerivation.passwordProblem(pw.toCharArray(), user) != null) {
+            // Sicherheitsfund H1: bei der Anmeldung warnen, wenn das Passwort offline erratbar wäre.
+            Text(
+                stringResource(R.string.pw_weak_warning),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.new_account), Modifier.weight(1f))

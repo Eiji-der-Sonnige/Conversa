@@ -39,7 +39,9 @@ class ConnectionService : Service() {
         }
         thread(name = "conversa-restore") {
             val enabled = AppSettings.load(this).background
-            if (!enabled || Session.restore(applicationContext) == null) {
+            val m = if (enabled) Session.restore(applicationContext) else null
+            // Gesperrtes Gerät (M6): Sitzung erst nach dem Entsperren lesbar -> weiterlaufen und warten.
+            if (m == null && !(enabled && Session.waitingForUnlock)) {
                 stopSelf()
             } else {
                 scheduleHeartbeat(this)
@@ -59,8 +61,17 @@ class ConnectionService : Service() {
             val wl = ctx.getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "conversa:heartbeat")
             wl.acquire(10_000) // Zeit für Antwort der Relays bzw. Neuverbindung
-            Session.current()?.heartbeatNow()
-            if (Session.current() != null) scheduleHeartbeat(ctx)
+            val pending = goAsync()
+            thread(name = "conversa-heartbeat") {
+                try {
+                    // Wartet der Dienst noch aufs Entsperren, hier erneut versuchen (falls das Entsperren verpasst wurde).
+                    val m = Session.current() ?: if (Session.waitingForUnlock) Session.restore(ctx) else null
+                    m?.heartbeatNow()
+                    if (m != null || Session.waitingForUnlock) scheduleHeartbeat(ctx)
+                } finally {
+                    pending.finish()
+                }
+            }
         }
     }
 
@@ -71,7 +82,7 @@ class ConnectionService : Service() {
             val pending = goAsync()
             thread(name = "conversa-boot") {
                 try {
-                    if (AppSettings.load(ctx).background && SecureFiles.readJson(ctx, Session.FILE) != null) start(ctx)
+                    if (AppSettings.load(ctx).background && SecureFiles.exists(ctx, Session.FILE)) start(ctx)
                 } finally {
                     pending.finish()
                 }

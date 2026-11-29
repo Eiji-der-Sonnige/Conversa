@@ -88,6 +88,8 @@
     <string name="err_invalid_id">Ungültige Kontakt-ID (npub1… erwartet)</string>
     <string name="err_invalid_ids">Ungültige Nutzer-ID: %1$s</string>
     <string name="err_login">Anmeldung fehlgeschlagen: %1$s</string>
+    <string name="err_unknown_account">Kein Konto mit diesem Benutzernamen und Passwort gefunden. Falls du ein neues Konto erstellen möchtest, aktiviere „Konto erstellen“.</string>
+    <string name="pw_weak_warning">Achtung: Dieses Passwort ist offline angreifbar. Ein Angreifer mit deiner npub könnte es durchprobieren. Wähle ein längeres, unbekanntes Passwort (kein Wort + Jahreszahl).</string>
     <string name="err_no_media_server">Kein Medien-Server konfiguriert</string>
     <string name="err_no_relay_answer">Keine Antwort von den Relays. Bitte Internetverbindung (bzw. Orbot) prüfen und erneut versuchen.</string>
     <string name="err_own_id">Das ist deine eigene ID</string>

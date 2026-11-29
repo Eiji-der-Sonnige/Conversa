@@ -17,7 +17,10 @@ import io.github.eiji_der_sonnige.conversa.crypto.hexToBytes
 import io.github.eiji_der_sonnige.conversa.crypto.randomBytes
 import io.github.eiji_der_sonnige.conversa.crypto.sha256
 import io.github.eiji_der_sonnige.conversa.crypto.toHex
+import io.github.eiji_der_sonnige.conversa.crypto.Vault
 import io.github.eiji_der_sonnige.conversa.data.AppSettings
+import io.github.eiji_der_sonnige.conversa.data.Inbox
+import io.github.eiji_der_sonnige.conversa.data.SecureFiles
 import io.github.eiji_der_sonnige.conversa.data.ChatMessage
 import io.github.eiji_der_sonnige.conversa.data.ChatStore
 import io.github.eiji_der_sonnige.conversa.data.Contact
@@ -151,9 +154,23 @@ class Messenger(
         media.clearTemp()
         relays.connect(settings.relays)
         scope.launch {
+            // Bei gesperrtem Gerät empfangene Gift Wraps (Sicherheitsfund M6) in den Verlauf übernehmen,
+            // z. B. wenn die App zwischendurch beendet wurde. Doppelte werden beim Einfügen erkannt.
+            val buffered = try { Inbox.read(ctx) } catch (e: Exception) { emptyList() }
+            if (buffered.isNotEmpty()) {
+                buffered.forEach { try { handleWrap(it) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") } }
+                store.flush()
+                if (!Vault.isLocked() && !SecureFiles.hasPending()) Inbox.clear(ctx)
+            }
+        }
+        scope.launch {
             relays.events.collect {
                 if (it.subId == "inbox") {
                     wakeLock.acquire(5_000)
+                    // Gesperrt lässt sich der Verlauf nicht speichern: Roh-Event zusätzlich puffern.
+                    if (Vault.isLocked() || SecureFiles.hasPending()) {
+                        try { Inbox.append(ctx, it.event) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
+                    }
                     handleWrap(it.event)
                 }
             }

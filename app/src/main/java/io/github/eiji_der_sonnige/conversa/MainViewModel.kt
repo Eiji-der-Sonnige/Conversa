@@ -21,6 +21,9 @@ import io.github.eiji_der_sonnige.conversa.data.SecureFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -53,12 +56,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var failedTotp = 0
     private var totpLockedUntil = 0L
+    private var failedLoginAttempts = 0
+    private var loginLockedUntil = 0L
+
+    companion object {
+        private const val MAX_LOGIN_ATTEMPTS = 5
+        private const val LOGIN_LOCKOUT_MS = 5 * 60 * 1000L
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
             _settings.value = AppSettings.load(ctx)
             // Läuft der Hintergrunddienst schon, wird dessen Verbindung übernommen.
-            val m = Session.restore(ctx)
+            var m = Session.restore(ctx)
+            // Sitzung erst nach dem Entsperren lesbar (M6): kurz auf den Start durch Session.onUnlocked warten.
+            if (m == null && Session.waitingForUnlock) {
+                Session.onUnlocked(ctx)
+                m = withTimeoutOrNull(15_000) { Session.messenger.filterNotNull().first() }
+            }
             if (m == null) {
                 _screen.value = Screen.Login
                 return@launch
@@ -84,6 +99,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun login(username: String, password: CharArray, confirm: CharArray?, newAccount: Boolean) {
         if (_busy.value) return
+        val now = System.currentTimeMillis()
+        if (now < loginLockedUntil) {
+            _error.value = ctx.getString(R.string.err_too_many, ((loginLockedUntil - now) / 1000 + 1).toInt())
+            return
+        }
         val user = KeyDerivation.normalizeUsername(username)
         if (user.length < 3) {
             _error.value = ctx.getString(R.string.err_username)
@@ -102,6 +122,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val (identity, m, account) = openAccount(user, password, newAccount)
                 password.fill('\u0000')
                 confirm?.fill('\u0000')
+                // Sicherheitsfund H1: Ein Tippfehler im Passwort (bzw. falscher Benutzername) ergibt einen anderen
+                // Schlüssel und damit ein leeres „Konto“. Statt still eine leere Sitzung anzulegen, eindeutig melden.
+                if (!newAccount && account == null) {
+                    withContext(Dispatchers.IO) { Session.stop() }
+                    _screen.value = Screen.Login
+                    _error.value = ctx.getString(R.string.err_unknown_account)
+                    return@launch
+                }
                 val totp = m.applyAccount(account)
                 if (newAccount && account == null) m.publishAccount()
                 if (totp != null) {
@@ -113,9 +141,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // Halb angemeldeten Zustand nicht weiterlaufen lassen (keine Sitzung gespeichert).
                 withContext(Dispatchers.IO) { Session.stop() }
                 _error.value = ctx.getString(R.string.err_login, e.message ?: "")
+                recordFailedLogin(newAccount)
             } finally {
                 _busy.value = false
             }
+        }
+    }
+
+    private fun recordFailedLogin(isNewAccount: Boolean) {
+        if (isNewAccount) return
+        failedLoginAttempts++
+        if (failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
+            loginLockedUntil = System.currentTimeMillis() + LOGIN_LOCKOUT_MS
+            _error.value = ctx.getString(R.string.err_too_many, (LOGIN_LOCKOUT_MS / 1000).toInt())
         }
     }
 
@@ -142,6 +180,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) {
             SecureFiles.writeJson(ctx, Session.FILE, JSONObject().put("priv", identity.privKey.toHex()).put("user", identity.username))
         }
+        failedLoginAttempts = 0
+        loginLockedUntil = 0
         _screen.value = Screen.Chats
         if (_settings.value.background) ConnectionService.start(ctx)
     }

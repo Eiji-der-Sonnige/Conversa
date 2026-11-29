@@ -43,7 +43,7 @@ data class AppSettings(
         )
         // Voreinstellung bis v1.2.0 – diese Server lehnen verschlüsselte Dateien ab (HTTP 415).
         private val OLD_DEFAULT_BLOSSOM = listOf("https://blossom.primal.net", "https://blossom.band")
-        private const val FILE = "settings.json"
+        const val FILE = "settings.json"
 
         fun load(ctx: Context): AppSettings {
             val o = SecureFiles.readJson(ctx, FILE) ?: return AppSettings()

@@ -87,6 +87,8 @@
     <string name="err_invalid_id">Invalid contact ID (npub1… expected)</string>
     <string name="err_invalid_ids">Invalid user ID: %1$s</string>
     <string name="err_login">Login failed: %1$s</string>
+    <string name="err_unknown_account">No account found for this username and password. If you want to create a new account, enable “Create account”.</string>
+    <string name="pw_weak_warning">Warning: this password can be attacked offline. Anyone with your npub could try to guess it. Choose a longer, unusual password (not a word plus a year).</string>
     <string name="err_no_media_server">No media server configured</string>
     <string name="err_no_relay_answer">No answer from the relays. Please check your internet connection (or Orbot) and try again.</string>
     <string name="err_own_id">That is your own ID</string>

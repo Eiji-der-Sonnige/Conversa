@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import io.github.eiji_der_sonnige.conversa.core.Session
 import io.github.eiji_der_sonnige.conversa.ui.ConversaRoot
 import io.github.eiji_der_sonnige.conversa.ui.theme.ConversaTheme
 
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.setForeground(true)
+        Session.onUnlocked(this) // Wartendes aus der Zeit der Gerätesperre nachholen (M6)
     }
 
     override fun onStop() {
