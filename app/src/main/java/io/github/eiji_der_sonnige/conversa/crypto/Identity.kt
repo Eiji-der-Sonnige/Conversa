@@ -3,6 +3,8 @@ package io.github.eiji_der_sonnige.conversa.crypto
 import io.github.eiji_der_sonnige.conversa.R
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Anonyme Identität: Der private Schlüssel wird ausschließlich aus Benutzername + Passwort
@@ -12,6 +14,97 @@ import org.bouncycastle.crypto.params.Argon2Parameters
 class Identity(val privKey: ByteArray, val username: String) {
     val pubHex: String = Secp256k1.pubKeyXOnly(privKey).toHex()
     val npub: String get() = Npub.encode(pubHex)
+}
+
+/**
+ * Öffentliches PreKey-Bundle für X3DH (Forward Secrecy, H2): wird als ersetzbares Event veröffentlicht und von
+ * Kontakten zum Beginn einer Session geholt.
+ */
+data class PreKeyBundle(
+    /** Identity Key (= Nostr-Schlüssel, x-only). */
+    val identityKey: ByteArray,
+    val signedPreKey: ByteArray,
+    /** BIP-340-Signatur des Identity Keys über [signedPreKey]. */
+    val signedPreKeySig: ByteArray,
+    val signedPreKeyId: Int,
+    /** Öffentliche One-Time PreKeys und ihre IDs (gleiche Reihenfolge). */
+    val oneTimePreKeys: List<ByteArray>,
+    val preKeyIds: List<Int>,
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("identityKey", identityKey.toHex())
+        put("signedPreKey", signedPreKey.toHex())
+        put("signedPreKeySig", signedPreKeySig.toHex())
+        put("signedPreKeyId", signedPreKeyId)
+        put("oneTimePreKeys", JSONArray().apply { oneTimePreKeys.forEach { put(it.toHex()) } })
+        put("oneTimePreKeyIds", JSONArray().apply { preKeyIds.forEach { put(it) } })
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): PreKeyBundle {
+            val keys = json.getJSONArray("oneTimePreKeys")
+            val ids = json.getJSONArray("oneTimePreKeyIds")
+            require(keys.length() == ids.length()) { "PreKey Bundle inkonsistent" }
+            return PreKeyBundle(
+                identityKey = json.getString("identityKey").hexToBytes(),
+                signedPreKey = json.getString("signedPreKey").hexToBytes(),
+                signedPreKeySig = json.getString("signedPreKeySig").hexToBytes(),
+                signedPreKeyId = json.getInt("signedPreKeyId"),
+                oneTimePreKeys = List(keys.length()) { keys.getString(it).hexToBytes() },
+                preKeyIds = List(ids.length()) { ids.getInt(it) },
+            )
+        }
+    }
+}
+
+/** Eigene private PreKeys für X3DH (lokal, siehe RatchetStore). */
+data class LocalPreKeys(
+    val signedPreKeyPriv: ByteArray,
+    val signedPreKeyId: Int,
+    /** One-Time PreKeys: ID -> privater Schlüssel. Verbrauchte werden entfernt. */
+    val oneTimePreKeysPriv: Map<Int, ByteArray>,
+    /** Erzeugung des aktuellen Signed PreKeys (Unix-Sekunden), für die regelmäßige Rotation. 0 = unbekannt. */
+    val signedPreKeyCreatedAt: Long = 0,
+    /**
+     * Vorheriger Signed PreKey: bleibt bis zur nächsten Rotation gültig, damit Initialisierungen, die noch mit dem
+     * alten Bundle begonnen wurden, ankommen.
+     */
+    val previousSignedPreKeyPriv: ByteArray? = null,
+    val previousSignedPreKeyId: Int = -1,
+) {
+    /** Privater Signed PreKey zur ID (aktuell oder vorheriger), sonst null. */
+    fun signedPreKeyFor(id: Int?): ByteArray? = when (id) {
+        null, signedPreKeyId -> signedPreKeyPriv
+        previousSignedPreKeyId -> previousSignedPreKeyPriv
+        else -> null
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("signedPreKeyPriv", signedPreKeyPriv.toHex())
+        put("signedPreKeyId", signedPreKeyId)
+        put("signedPreKeyCreatedAt", signedPreKeyCreatedAt)
+        previousSignedPreKeyPriv?.let {
+            put("previousSignedPreKeyPriv", it.toHex())
+            put("previousSignedPreKeyId", previousSignedPreKeyId)
+        }
+        put("oneTimePreKeysPriv", JSONObject().apply {
+            oneTimePreKeysPriv.forEach { (id, key) -> put(id.toString(), key.toHex()) }
+        })
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): LocalPreKeys {
+            val otkJson = json.getJSONObject("oneTimePreKeysPriv")
+            return LocalPreKeys(
+                signedPreKeyPriv = json.getString("signedPreKeyPriv").hexToBytes(),
+                signedPreKeyId = json.getInt("signedPreKeyId"),
+                oneTimePreKeysPriv = otkJson.keys().asSequence().associate { it.toInt() to otkJson.getString(it).hexToBytes() },
+                signedPreKeyCreatedAt = json.optLong("signedPreKeyCreatedAt", 0),
+                previousSignedPreKeyPriv = json.optString("previousSignedPreKeyPriv").takeIf { it.length == 64 }?.hexToBytes(),
+                previousSignedPreKeyId = json.optInt("previousSignedPreKeyId", -1),
+            )
+        }
+    }
 }
 
 /**
@@ -45,6 +138,63 @@ object KeyDerivation {
         while (!Secp256k1.isValidPrivKey(key)) key = sha256(key)
         return Identity(key, user)
     }
+
+    /** Öffentliches Bundle zu den eigenen PreKeys (Signed PreKey vom Identity Key signiert). */
+    fun generatePreKeyBundle(identityPriv: ByteArray, localPreKeys: LocalPreKeys): PreKeyBundle {
+        val signedPreKeyPub = Secp256k1.pubKeyXOnly(localPreKeys.signedPreKeyPriv)
+        val otks = localPreKeys.oneTimePreKeysPriv.entries.toList()
+        return PreKeyBundle(
+            identityKey = Secp256k1.pubKeyXOnly(identityPriv),
+            signedPreKey = signedPreKeyPub,
+            signedPreKeySig = Secp256k1.schnorrSign(signedPreKeyPub, identityPriv),
+            signedPreKeyId = localPreKeys.signedPreKeyId,
+            oneTimePreKeys = otks.map { Secp256k1.pubKeyXOnly(it.value) },
+            preKeyIds = otks.map { it.key },
+        )
+    }
+
+    /** Neue zufällige ID, die in [taken] noch nicht vorkommt. */
+    private fun freshId(taken: Collection<Int>): Int {
+        var id: Int
+        do { id = secureRandom.nextInt(Int.MAX_VALUE) } while (id in taken)
+        return id
+    }
+
+    /** Frische lokale PreKeys (beim Einschalten von Forward Secrecy). */
+    fun generateLocalPreKeys(oneTimeCount: Int = 100): LocalPreKeys =
+        replenishOneTimePreKeys(
+            LocalPreKeys(
+                signedPreKeyPriv = Secp256k1.generatePrivKey(),
+                signedPreKeyId = freshId(emptyList()),
+                oneTimePreKeysPriv = emptyMap(),
+                signedPreKeyCreatedAt = System.currentTimeMillis() / 1000,
+            ),
+            oneTimeCount,
+        )
+
+    /**
+     * Erzeugt einen neuen Signed PreKey (regelmäßig rotieren). Der bisherige bleibt als vorheriger gültig;
+     * der davor wird gelöscht – damit sind mit ihm begonnene Sessions im Nachhinein nicht mehr herleitbar.
+     */
+    fun rotateSignedPreKey(localPreKeys: LocalPreKeys, now: Long = System.currentTimeMillis() / 1000): LocalPreKeys =
+        localPreKeys.copy(
+            signedPreKeyPriv = Secp256k1.generatePrivKey(),
+            signedPreKeyId = freshId(listOf(localPreKeys.signedPreKeyId, localPreKeys.previousSignedPreKeyId)),
+            signedPreKeyCreatedAt = now,
+            previousSignedPreKeyPriv = localPreKeys.signedPreKeyPriv,
+            previousSignedPreKeyId = localPreKeys.signedPreKeyId,
+        )
+
+    /** Fügt [count] neue One-Time PreKeys hinzu, ohne vorhandene zu überschreiben. */
+    fun replenishOneTimePreKeys(localPreKeys: LocalPreKeys, count: Int): LocalPreKeys {
+        val map = localPreKeys.oneTimePreKeysPriv.toMutableMap()
+        repeat(count) { map[freshId(map.keys)] = Secp256k1.generatePrivKey() }
+        return localPreKeys.copy(oneTimePreKeysPriv = map)
+    }
+
+    /** Verbraucht einen One-Time PreKey (der private Schlüssel wird gelöscht). */
+    fun consumeOneTimePreKey(localPreKeys: LocalPreKeys, id: Int): LocalPreKeys =
+        localPreKeys.copy(oneTimePreKeysPriv = localPreKeys.oneTimePreKeysPriv - id)
 
     /**
      * Prüft ein neues Passwort. Liefert die Ressourcen-ID einer Fehlermeldung oder null, wenn es stark genug ist.

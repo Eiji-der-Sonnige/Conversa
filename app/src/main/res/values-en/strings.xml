@@ -170,6 +170,13 @@
     <string name="load_voice">🎤 Load voice message</string>
     <string name="auto_load_media">Load media automatically</string>
     <string name="auto_load_media_text">Images and voice messages from contacts load right away, first via your own media servers. When off, Conversa loads them only after you tap. Media from unknown senders never loads automatically.</string>
+    <string name="forward_secrecy">Forward secrecy (one device only)</string>
+    <string name="forward_secrecy_off">Off: Messages are encrypted with your key and readable on all your devices.</string>
+    <string name="forward_secrecy_on">On: With contacts who use it too, every message gets its own key. These messages can only be read on this device.</string>
+    <string name="forward_secrecy_q">Turn on forward secrecy?</string>
+    <string name="forward_secrecy_text1">Every message is encrypted with its own key that is deleted afterwards (Double Ratchet, as in Signal). If your password or device is compromised later, earlier messages stay unreadable. This applies to contacts who have turned the option on as well; with everyone else nothing changes.</string>
+    <string name="forward_secrecy_text2">⚠️ Use on one device only: Such messages can only be read on this device. They will be missing from the history on other devices or after signing in again. Messages you send stay visible on all your devices.</string>
+    <string name="forward_secrecy_text3">For this, Conversa publishes public one-time keys on the relays. Turning it off withdraws them and switches your contacts back automatically.</string>
     <string name="local_data">Local data</string>
     <string name="login">Log in</string>
     <string name="login_info">No server, no email, no phone number. Your secret key is computed only on this device from username + password. You log in on any device with the same credentials.\n\n⚠ The password cannot be reset. If you lose it, the account is lost. Choose a long, unique password.</string>

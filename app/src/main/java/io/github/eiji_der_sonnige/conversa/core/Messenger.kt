@@ -10,16 +10,21 @@ import android.net.Network
 import android.os.PowerManager
 import io.github.eiji_der_sonnige.conversa.call.CallManager
 import io.github.eiji_der_sonnige.conversa.call.CallState
+import io.github.eiji_der_sonnige.conversa.crypto.DoubleRatchet
 import io.github.eiji_der_sonnige.conversa.crypto.Identity
+import io.github.eiji_der_sonnige.conversa.crypto.KeyDerivation
+import io.github.eiji_der_sonnige.conversa.crypto.PreKeyBundle
 import io.github.eiji_der_sonnige.conversa.crypto.Nip44
 import io.github.eiji_der_sonnige.conversa.crypto.Npub
 import io.github.eiji_der_sonnige.conversa.crypto.hexToBytes
 import io.github.eiji_der_sonnige.conversa.crypto.randomBytes
 import io.github.eiji_der_sonnige.conversa.crypto.sha256
 import io.github.eiji_der_sonnige.conversa.crypto.toHex
+import io.github.eiji_der_sonnige.conversa.crypto.Secp256k1
 import io.github.eiji_der_sonnige.conversa.crypto.Vault
 import io.github.eiji_der_sonnige.conversa.data.AppSettings
 import io.github.eiji_der_sonnige.conversa.data.Inbox
+import io.github.eiji_der_sonnige.conversa.data.RatchetStore
 import io.github.eiji_der_sonnige.conversa.data.SecureFiles
 import io.github.eiji_der_sonnige.conversa.data.ChatMessage
 import io.github.eiji_der_sonnige.conversa.data.ChatStore
@@ -110,6 +115,252 @@ class Messenger(
     private val heartbeatKick = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
+    // ==================== Forward Secrecy (H2, Double Ratchet) ====================
+    //
+    // Opt-in je Gerät (Einstellung „Forward Secrecy“): Nur dann veröffentlicht Conversa ein PreKey-Bundle und
+    // verschlüsselt selbst per Double Ratchet. Kontakte ohne Bundle bekommen weiter NIP-44. Eigene Kopien
+    // (Multi-Device-Verlauf) sind immer NIP-44. Empfangene Ratchet-Nachrichten werden auch bei ausgeschalteter
+    // Option noch entschlüsselt, solange eine Session besteht.
+
+    private val ratchetCache = ConcurrentHashMap<String, DoubleRatchet.RatchetState>()
+    /** Ein Lock je Kontakt: Senden und Empfangen schalten denselben Ratchet weiter. */
+    private val ratchetLocks = ConcurrentHashMap<String, Any>()
+    private fun ratchetLock(peer: String): Any = ratchetLocks.getOrPut(peer) { Any() }
+    /**
+     * Gleichzeitig begonnene Sessions: Die nicht übernommene Session der Gegenseite bleibt (nur im Speicher)
+     * erhalten, damit ihre bis zur Einigung gesendeten Nachrichten lesbar sind.
+     */
+    private val shadowSessions = ConcurrentHashMap<String, DoubleRatchet.RatchetState>()
+    /** Kontakte ohne gültiges Bundle: Zeitpunkt der letzten Abfrage (nicht bei jeder Nachricht neu fragen). */
+    private val bundleMisses = ConcurrentHashMap<String, Long>()
+    private val bundleFetches = ConcurrentHashMap.newKeySet<String>()
+    /** Zuletzt angestoßener Session-Neustart je Kontakt (Schutz vor Schleifen). */
+    private val lastReset = ConcurrentHashMap<String, Long>()
+    private val preKeyLock = Any()
+    @Volatile private var bundlePublishJob: Job? = null
+
+    /** d-Tag des Bundles: aus dem Schlüssel abgeleitet statt eines festen, nach Conversa aussehenden Namens. */
+    private fun preKeyTag(pubHex: String): String =
+        sha256(pubHex.hexToBytes(), "conversa-prekeys".toByteArray()).toHex().take(32)
+
+    private fun loadState(peer: String): DoubleRatchet.RatchetState? =
+        ratchetCache[peer] ?: RatchetStore.load(ctx, peer)?.also { ratchetCache[peer] = it }
+
+    private fun saveState(peer: String, state: DoubleRatchet.RatchetState) {
+        ratchetCache[peer] = state
+        RatchetStore.save(ctx, peer, state)
+    }
+
+    private fun dropSession(peer: String) = synchronized(ratchetLock(peer)) {
+        ratchetCache.remove(peer)
+        shadowSessions.remove(peer)
+        RatchetStore.delete(ctx, peer)
+    }
+
+    /**
+     * Verpackt einen Rumor für einen Empfänger: per Double Ratchet, wenn Forward Secrecy an ist und eine Session
+     * besteht, sonst NIP-44. Fehlt die Session, wird sie im Hintergrund vorbereitet (gilt ab der nächsten Nachricht,
+     * ohne das Senden auf das Netzwerk warten zu lassen).
+     */
+    private fun wrapFor(rumor: Event, peer: String, expiration: Long? = null): Event {
+        if (settings.forwardSecrecy && peer != identity.pubHex) {
+            synchronized(ratchetLock(peer)) {
+                loadState(peer)?.let { state ->
+                    val wrapped = GiftWrap.wrap(rumor, identity.privKey, peer, expiration, state)
+                    saveState(peer, state)
+                    return wrapped
+                }
+            }
+            prepareSession(peer)
+        }
+        return GiftWrap.wrap(rumor, identity.privKey, peer, expiration)
+    }
+
+    /** Holt das Bundle des Kontakts und beginnt eine Session als Initiator (X3DH). [then] läuft nach Erfolg. */
+    private fun prepareSession(peer: String, then: (() -> Unit)? = null) {
+        val now = System.currentTimeMillis()
+        if (bundleMisses[peer]?.let { now - it < BUNDLE_RETRY_MS } == true) return
+        if (!bundleFetches.add(peer)) return
+        scope.launch {
+            try {
+                val bundle = fetchPreKeyBundle(peer)
+                if (bundle == null) {
+                    bundleMisses[peer] = now
+                    return@launch
+                }
+                bundleMisses.remove(peer)
+                val created = synchronized(ratchetLock(peer)) {
+                    if (loadState(peer) != null) false
+                    else {
+                        saveState(peer, DoubleRatchet.initializeSession(identity.privKey, bundle).first)
+                        true
+                    }
+                }
+                if (created) then?.invoke()
+            } catch (e: Exception) {
+                bundleMisses[peer] = now
+                Log.w(TAG, "PreKey-Bundle: ${e.javaClass.simpleName}")
+            } finally {
+                bundleFetches.remove(peer)
+            }
+        }
+    }
+
+    /** Holt das PreKey-Bundle eines Kontakts (ersetzbares Event, Kind 30078) und prüft es vollständig. */
+    private suspend fun fetchPreKeyBundle(peer: String): PreKeyBundle? {
+        val tag = preKeyTag(peer)
+        val filter = JSONObject()
+            .put("kinds", JSONArray().put(KIND_APP_DATA))
+            .put("authors", JSONArray().put(peer))
+            .put("#d", JSONArray().put(tag))
+        val res = relays.queryWithEose(listOf(filter), timeoutMs = 10_000)
+        val latest = res.events
+            .filter { it.pubkey == peer && it.kind == KIND_APP_DATA && it.tag("d") == tag && it.verify() }
+            .maxByOrNull { it.createdAt } ?: return null
+        if (latest.content.isBlank()) return null // zurückgezogen: Forward Secrecy beim Kontakt aus
+        val bundle = try { PreKeyBundle.fromJson(JSONObject(latest.content)) } catch (e: Exception) { return null }
+        if (bundle.identityKey.toHex() != peer) return null
+        if (!Secp256k1.schnorrVerify(bundle.identityKey, bundle.signedPreKeySig, bundle.signedPreKey)) return null
+        return bundle
+    }
+
+    /** Steuernachricht (nur per Double Ratchet, sonst nicht nötig). */
+    private fun sendFsControl(peer: String, content: String) {
+        val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_FS, listOf(listOf("p", peer)), content)
+        val wrapped = synchronized(ratchetLock(peer)) {
+            val state = loadState(peer) ?: return
+            GiftWrap.wrap(rumor, identity.privKey, peer, GiftWrap.fuzzyExpiration(30L * 24 * 3600, 7 * 24 * 3600), state)
+                .also { saveState(peer, state) }
+        }
+        relays.publish(wrapped)
+    }
+
+    /** Eigene PreKeys anlegen bzw. auffüllen und das Bundle (neu) veröffentlichen. */
+    private fun maintainPreKeys() {
+        val keys = synchronized(preKeyLock) {
+            var k = RatchetStore.loadPreKeys(ctx) ?: KeyDerivation.generateLocalPreKeys(OTK_COUNT)
+            val now = System.currentTimeMillis() / 1000
+            when {
+                k.signedPreKeyCreatedAt == 0L -> k = k.copy(signedPreKeyCreatedAt = now)
+                now - k.signedPreKeyCreatedAt > SPK_ROTATION_S -> k = KeyDerivation.rotateSignedPreKey(k, now)
+            }
+            val have = k.oneTimePreKeysPriv.size
+            if (have < OTK_MIN) k = KeyDerivation.replenishOneTimePreKeys(k, OTK_COUNT - have)
+            RatchetStore.savePreKeys(ctx, k)
+            k
+        }
+        val bundle = KeyDerivation.generatePreKeyBundle(identity.privKey, keys)
+        relays.publish(Event.sign(identity.privKey, KIND_APP_DATA, listOf(listOf("d", preKeyTag(identity.pubHex))),
+            bundle.toJson().toString()))
+    }
+
+    /** Bundle gebündelt neu veröffentlichen (z. B. nach verbrauchten One-Time PreKeys). */
+    private fun scheduleBundlePublish() {
+        bundlePublishJob?.cancel()
+        bundlePublishJob = scope.launch {
+            delay(5_000)
+            if (settings.forwardSecrecy) maintainPreKeys()
+        }
+    }
+
+    private fun consumeOneTimePreKey(id: Int) {
+        synchronized(preKeyLock) {
+            val current = RatchetStore.loadPreKeys(ctx) ?: return
+            RatchetStore.savePreKeys(ctx, KeyDerivation.consumeOneTimePreKey(current, id))
+        }
+        scheduleBundlePublish()
+    }
+
+    /**
+     * Einstellung „Forward Secrecy“ geändert. An: frisch beginnen (alte Sessions können veraltet sein), PreKeys
+     * veröffentlichen. Aus: Bundle zurückziehen und Kontakte mit Session informieren, damit sie wieder NIP-44
+     * nutzen. Die Sessions bleiben, um noch unterwegs befindliche Nachrichten zu entschlüsseln.
+     */
+    fun onForwardSecrecyChanged(enabled: Boolean) {
+        scope.launch {
+            if (enabled) {
+                RatchetStore.peers(ctx).forEach { dropSession(it) }
+                bundleMisses.clear()
+                maintainPreKeys()
+            } else {
+                withdrawForwardSecrecy()
+            }
+        }
+    }
+
+    /** Bundle durch ein leeres Event ersetzen, Kontakte mit Session per „off“ umstellen, eigene PreKeys löschen. */
+    private fun withdrawForwardSecrecy() {
+        bundlePublishJob?.cancel()
+        relays.publish(Event.sign(identity.privKey, KIND_APP_DATA, listOf(listOf("d", preKeyTag(identity.pubHex))), ""))
+        RatchetStore.peers(ctx).forEach { sendFsControl(it, GiftWrap.FS_OFF) }
+        synchronized(preKeyLock) { RatchetStore.deletePreKeys(ctx) }
+    }
+
+    /**
+     * Vor dem Abmelden: Nach dem Löschen der lokalen Daten wären alle Sessions verloren. Deshalb Bundle zurückziehen
+     * und Kontakte umstellen, damit niemand weiter an nicht mehr lesbare Sessions schreibt.
+     */
+    suspend fun beforeLogout() {
+        if (!settings.forwardSecrecy && RatchetStore.peers(ctx).isEmpty()) return
+        try {
+            withdrawForwardSecrecy()
+            delay(2_000) // Relays Zeit zum Senden geben, bevor die Verbindungen schließen
+        } catch (e: Exception) {
+            Log.w(TAG, "Forward Secrecy zurückziehen: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Double-Ratchet-Seal öffnen (unter dem Lock des Absenders). Reihenfolge: bestehende Session, dann eine
+     * Schatten-Session, dann – bei X3DH-Header – eine neue Session als Responder.
+     */
+    private fun openDrLocked(seal: Event, dr: GiftWrap.DrSeal, sender: String): Event? {
+        val existing = loadState(sender)
+        if (existing != null) {
+            GiftWrap.openDr(seal, dr, existing)?.let {
+                saveState(sender, existing)
+                return it
+            }
+        }
+        shadowSessions[sender]?.let { shadow -> GiftWrap.openDr(seal, dr, shadow)?.let { return it } }
+        if (dr.x3dhEphemeralPub == null) return null
+        val preKeys = RatchetStore.loadPreKeys(ctx) ?: return null
+        val init = GiftWrap.openDrInit(seal, dr, identity.privKey, preKeys) ?: return null
+        init.usedPreKeyId?.let { consumeOneTimePreKey(it) }
+        val adopt = when {
+            existing == null -> true
+            // Eine bestehende Session wird nur mit frischem One-Time PreKey ersetzt: Alte, von den Relays erneut
+            // ausgelieferte Initialisierungen sind damit wirkungslos (ihr PreKey ist verbraucht).
+            init.usedPreKeyId == null -> false
+            // Beide haben gleichzeitig begonnen und schon gesendet: Es gilt die Session des kleineren Schlüssels.
+            // Beide Seiten entscheiden gleich; die andere Session bleibt als Schatten lesbar.
+            existing.hasPendingInit && existing.sendingChainIndex > 0 -> sender < identity.pubHex
+            // Eigene Session nie benutzt, oder die Gegenseite hat ihren State verloren und neu begonnen.
+            else -> true
+        }
+        if (adopt) {
+            shadowSessions.remove(sender)
+            saveState(sender, init.state)
+        } else {
+            shadowSessions[sender] = init.state
+        }
+        return init.rumor
+    }
+
+    /**
+     * Eine Double-Ratchet-Nachricht ließ sich nicht öffnen. Hat dieses Gerät keine Session (z. B. nach einer
+     * Neuinstallation), wird höchstens einmal pro Stunde und Kontakt eine neue begonnen, damit künftige Nachrichten
+     * wieder lesbar sind. Bei bestehender Session (z. B. erneut ausgelieferte alte Wraps) passiert nichts.
+     */
+    private fun onUndecryptableDr(sender: String) {
+        if (!settings.forwardSecrecy || store.isBlocked(sender) || store.contacts.value[sender]?.accepted != true) return
+        if (loadState(sender) != null) return
+        val now = System.currentTimeMillis()
+        if (lastReset[sender]?.let { now - it < RESET_INTERVAL_MS } == true) return
+        lastReset[sender] = now
+        prepareSession(sender) { sendFsControl(sender, GiftWrap.FS_RESET) }
+    }
+
     /** Hält die CPU kurz wach, damit eine eingetroffene Nachricht im Standby noch verarbeitet wird. */
     private val wakeLock = ctx.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "conversa:incoming")
@@ -157,8 +408,13 @@ class Messenger(
             // Bei gesperrtem Gerät empfangene Gift Wraps (Sicherheitsfund M6) in den Verlauf übernehmen,
             // z. B. wenn die App zwischendurch beendet wurde. Doppelte werden beim Einfügen erkannt.
             val buffered = try { Inbox.read(ctx) } catch (e: Exception) { emptyList() }
-            if (buffered.isNotEmpty()) {
+            val bufferedDr = try { Inbox.readRumors(ctx) } catch (e: Exception) { emptyList() }
+            if (buffered.isNotEmpty() || bufferedDr.isNotEmpty()) {
                 buffered.forEach { try { handleWrap(it) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") } }
+                // Per Double Ratchet entschlüsselte Rumors (deren Wraps lassen sich nicht erneut öffnen).
+                bufferedDr.forEach { (sender, rumor) ->
+                    try { handleRumor(rumor, sender, viaRatchet = true) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
+                }
                 store.flush()
                 if (!Vault.isLocked() && !SecureFiles.hasPending()) Inbox.clear(ctx)
             }
@@ -181,6 +437,15 @@ class Messenger(
             }
         }
         relays.subscribe("inbox", listOf(inboxFilter()))
+        // Forward Secrecy: PreKeys auffüllen und Bundle aktuell halten – auch bei wochenlang laufender App
+        // (Rotation des Signed PreKeys; Relays verwerfen alte Events mitunter).
+        if (settings.forwardSecrecy) scheduleBundlePublish()
+        scope.launch {
+            while (isActive) {
+                delay(BUNDLE_REFRESH_MS)
+                if (settings.forwardSecrecy) maintainPreKeys()
+            }
+        }
         scope.launch {
             while (isActive) {
                 delay(60_000)
@@ -255,16 +520,45 @@ class Messenger(
 
     // ------------------------------------------------------------------ Empfang
 
+    /**
+     * Gift Wrap entschlüsseln: Legacy (NIP-44) oder Double Ratchet (H2). Der Absender steht im signierten Seal –
+     * nicht im Gift Wrap, dessen Schlüssel ein Einmal-Schlüssel ist.
+     */
     private fun handleWrap(wrap: Event) {
-        if (wrap.kind != GiftWrap.KIND_WRAP) return
-        val u = GiftWrap.unwrap(wrap, identity.privKey) ?: return
-        val r = u.rumor
-        val fromMe = u.sender == identity.pubHex
-        r.tag("g")?.let { gid ->
-            groups.onRumor(r, u.sender, fromMe, gid)
+        val seal = GiftWrap.openSeal(wrap, identity.privKey) ?: return
+        val sender = seal.pubkey
+        val dr = GiftWrap.parseDrSeal(seal)
+        if (dr == null) {
+            GiftWrap.openLegacy(seal, identity.privKey)?.let { handleRumor(it, sender, viaRatchet = false) }
             return
         }
-        val peer = if (fromMe) r.tagValues("p").firstOrNull { it != identity.pubHex } ?: return else u.sender
+        // Eigene Kopien sind immer NIP-44; Blockierte bekommen keine Session (und verbrauchen keine PreKeys).
+        if (sender == identity.pubHex || store.isBlocked(sender)) return
+        val rumor = synchronized(ratchetLock(sender)) { openDrLocked(seal, dr, sender) }
+        if (rumor == null) {
+            onUndecryptableDr(sender)
+            return
+        }
+        // Der Ratchet ist jetzt weitergeschaltet, der Wrap lässt sich nicht noch einmal öffnen. Ist der Verlauf
+        // gerade nicht speicherbar (Gerät gesperrt), den entschlüsselten Rumor sichern.
+        if (rumor.kind != GiftWrap.KIND_FS && (Vault.isLocked() || SecureFiles.hasPending())) {
+            try { Inbox.appendRumor(ctx, sender, rumor) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
+        }
+        handleRumor(rumor, sender, viaRatchet = true)
+    }
+
+    private fun handleRumor(r: Event, sender: String, viaRatchet: Boolean) {
+        val fromMe = sender == identity.pubHex
+        if (r.kind == GiftWrap.KIND_FS) {
+            // Nur per Double Ratchet gültig. "reset" braucht nichts weiter: Die Nachricht hat die Session gestartet.
+            if (viaRatchet && !fromMe && r.content == GiftWrap.FS_OFF) dropSession(sender)
+            return
+        }
+        r.tag("g")?.let { gid ->
+            groups.onRumor(r, sender, fromMe, gid)
+            return
+        }
+        val peer = if (fromMe) r.tagValues("p").firstOrNull { it != identity.pubHex } ?: return else sender
         if (store.isBlocked(peer)) return // auch eigene, synchronisierte Kopien (Chat bleibt weg)
         val isMessage = r.kind == GiftWrap.KIND_CHAT || r.kind == GiftWrap.KIND_FILE
         val known = store.contacts.value[peer]
@@ -356,7 +650,7 @@ class Messenger(
                 val tags = listOf(listOf("p", peer)) + chunk.map { listOf("e", it) }
                 val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_RECEIPT, tags, "read")
                 // Bestätigungen löschen die Relays nach 30 bis 37 Tagen (NIP-40, zufällig wegen M3). Sie gehen nur an den Partner.
-                relays.publish(GiftWrap.wrap(rumor, identity.privKey, peer, expiration = GiftWrap.fuzzyExpiration(30L * 24 * 3600, 7 * 24 * 3600)))
+                relays.publish(wrapFor(rumor, peer, GiftWrap.fuzzyExpiration(30L * 24 * 3600, 7 * 24 * 3600)))
             }
         }
     }
@@ -365,10 +659,11 @@ class Messenger(
 
     /**
      * Verpackt den Rumor einzeln für jeden Empfänger (1:1: einer; Gruppe: jedes Mitglied, NIP-17) und für die
-     * eigenen Geräte (Multi-Device-Verlauf).
+     * eigenen Geräte (Multi-Device-Verlauf, immer NIP-44). Mit Forward Secrecy hat jeder Empfänger seine eigene
+     * Session.
      */
     private fun publishRumor(rumor: Event, recipients: List<String>, chatKey: String, msgId: String?) {
-        val toPeers = recipients.map { GiftWrap.wrap(rumor, identity.privKey, it) }
+        val toPeers = recipients.map { wrapFor(rumor, it) }
         val toSelf = GiftWrap.wrap(rumor, identity.privKey, identity.pubHex)
         if (msgId != null) outbox[msgId] = toPeers + toSelf
         publishWraps(chatKey, msgId, toPeers, toSelf)
@@ -504,7 +799,7 @@ class Messenger(
             val base = if (group) listOf(listOf("g", gidOf(peer))) else listOf(listOf("p", peer))
             val tags = base + chunk.map { listOf("e", it) }
             val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_DELETE, tags, "")
-            relays.publish(GiftWrap.wrap(rumor, identity.privKey, to))
+            relays.publish(wrapFor(rumor, to))
         }
         publishDelete(real.map { it.id }, identity.pubHex)
         // In Gruppen löscht nur ein Admin – und zwar die ganze Gruppe (siehe GroupService.deleteForAll).
@@ -516,7 +811,7 @@ class Messenger(
 
     private suspend fun sendSignal(peer: String, payload: JSONObject) = withContext(Dispatchers.Default) {
         val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_SIGNAL, listOf(listOf("p", peer)), payload.toString())
-        relays.publish(GiftWrap.wrap(rumor, identity.privKey, peer, expiration = GiftWrap.fuzzyExpiration(120, 180)))
+        relays.publish(wrapFor(rumor, peer, GiftWrap.fuzzyExpiration(120, 180)))
     }
 
     // ------------------------------------------------------------------ Kontakte & Konto (dezentral)
@@ -530,6 +825,7 @@ class Messenger(
 
     fun removeContact(pubHex: String) {
         store.removeContact(pubHex)
+        dropSession(pubHex)
         scheduleAccountPublish()
     }
 
@@ -562,6 +858,7 @@ class Messenger(
     /** Blockieren: Chat wird entfernt, weitere Nachrichten werden ignoriert. Bleibt nur verschlüsselt bei dir. */
     fun block(pubHex: String) {
         store.block(pubHex)
+        dropSession(pubHex)
         scheduleAccountPublish()
     }
 
@@ -648,6 +945,16 @@ class Messenger(
         private const val TAG = "Messenger"
         const val MAX_MEDIA = 50L * 1024 * 1024
         private const val MAX_RUMOR_BYTES = 40_000
+        /** Ersetzbares Event für App-Daten (NIP-78): Konto und PreKey-Bundle. */
+        private const val KIND_APP_DATA = 30078
+        /** One-Time PreKeys im Bundle: Zielzahl und Untergrenze fürs Auffüllen. */
+        private const val OTK_COUNT = 50
+        private const val OTK_MIN = 20
+        /** Signed PreKey wöchentlich erneuern (der vorherige bleibt eine weitere Woche gültig). */
+        private const val SPK_ROTATION_S = 7 * 24 * 3600L
+        private const val BUNDLE_RETRY_MS = 60 * 60_000L
+        private const val BUNDLE_REFRESH_MS = 12 * 60 * 60_000L
+        private const val RESET_INTERVAL_MS = 60 * 60_000L
         private const val MAX_IDS_PER_EVENT = 100
         /** Spam-Schutz: höchstens so viele offene Nachrichtenanfragen und Nachrichten je Anfrage. */
         const val MAX_PENDING_REQUESTS = 30

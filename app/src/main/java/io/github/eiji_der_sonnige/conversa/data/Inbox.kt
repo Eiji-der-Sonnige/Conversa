@@ -34,6 +34,35 @@ object Inbox {
         }
     }
 
+    /**
+     * Forward Secrecy (H2): Ein per Double Ratchet entschlüsselter Wrap lässt sich kein zweites Mal öffnen (die
+     * Schlüssel sind danach gelöscht). Wird die App beendet, bevor der Verlauf gespeichert ist, ginge die Nachricht
+     * verloren – deshalb wird bei gesperrtem Gerät zusätzlich der entschlüsselte Rumor samt Absender gepuffert.
+     */
     @Synchronized
-    fun clear(ctx: Context) = SecureFiles.delete(ctx, SecureFiles.INBOX)
+    fun appendRumor(ctx: Context, sender: String, rumor: Event) {
+        val arr = SecureFiles.read(ctx, SecureFiles.INBOX_DR)?.let { try { JSONArray(String(it)) } catch (e: Exception) { null } } ?: JSONArray()
+        val json = JSONObject().put("sender", sender).put("rumor", rumor.toJson())
+        if (arr.length() >= MAX_EVENTS || arr.toString().length + json.toString().length > MAX_BYTES) return
+        arr.put(json)
+        SecureFiles.write(ctx, SecureFiles.INBOX_DR, arr.toString().toByteArray())
+    }
+
+    @Synchronized
+    fun readRumors(ctx: Context): List<Pair<String, Event>> {
+        val arr = SecureFiles.read(ctx, SecureFiles.INBOX_DR)?.let { try { JSONArray(String(it)) } catch (e: Exception) { null } }
+            ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            try {
+                val o = arr.getJSONObject(i)
+                o.getString("sender") to Event.fromJson(o.getJSONObject("rumor"))
+            } catch (e: Exception) { null }
+        }
+    }
+
+    @Synchronized
+    fun clear(ctx: Context) {
+        SecureFiles.delete(ctx, SecureFiles.INBOX)
+        SecureFiles.delete(ctx, SecureFiles.INBOX_DR)
+    }
 }

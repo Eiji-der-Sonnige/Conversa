@@ -89,6 +89,10 @@ android {
 tasks.withType<Test>().configureEach {
     // Netzwerkprobe für Medien-Server nur auf ausdrücklichen Wunsch: -Pblossom.probe=true
     systemProperty("blossom.probe", providers.gradleProperty("blossom.probe").getOrElse("false"))
+    // Ende-zu-Ende-Probe Forward Secrecy (DrProbe): -Pdr.probe=pub|send|recv -Pdr.peer=<npub> -Pdr.text=...
+    systemProperty("dr.probe", providers.gradleProperty("dr.probe").getOrElse("false"))
+    systemProperty("dr.peer", providers.gradleProperty("dr.peer").getOrElse(""))
+    systemProperty("dr.text", providers.gradleProperty("dr.text").getOrElse(""))
     testLogging { showStandardStreams = true }
 }
 

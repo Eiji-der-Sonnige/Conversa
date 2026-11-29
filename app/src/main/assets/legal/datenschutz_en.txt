@@ -1,5 +1,5 @@
 PRIVACY NOTICE
-Version: 28.11.2026
+Version: 29.11.2026
 
 This is a convenience translation. In case of doubt, only the German version ("Datenschutzhinweise") is legally binding.
 
@@ -15,6 +15,7 @@ The following data is stored only locally on the device and encrypted with a key
 - groups (name, members, admins as signed states),
 - messages including delivery status, the IDs of deleted messages and the media cache,
 - the two-factor authentication secret (if enabled),
+- with the "forward secrecy" option enabled: the private one-time keys (prekeys) and, per contact, the state of the encrypted session (Double Ratchet). This data can also be used while the device is locked so that messages arrive in the background,
 - network settings.
 Your own voice recordings are stored unencrypted in the app's private storage only until they are sent or discarded and are deleted afterwards. The password itself is not stored. All local data is deleted when you log out or uninstall the app. No backups are created.
 
@@ -27,6 +28,7 @@ a) Nostr relays (preset: relay.damus.io, nos.lol, relay.primal.net, nostr.mom, r
 - end-to-end encrypted message envelopes ("gift wraps") that contain the recipient's public key, but not the sender, the content or the exact time,
 - an encrypted account event (contacts, blocked senders, confirmed groups, 2FA setting) that can only be read with your own key but can be linked to your public key. Display names set only locally (rename) are not transmitted,
 - also encrypted: deletion notices and read receipts (see d).
+- only with the "forward secrecy" option enabled: an unencrypted key event ("prekey bundle") with public one-time keys that is linked to your public key and shows that the option is used. It contains no contacts or content and is replaced by an empty event when the option is turned off or when you log out.
 - With background receiving enabled, the connection is permanent; the relays can therefore see when the device is online.
 
 b) Blossom media servers (preset: nostr.download, blossom.yakihonne.com, files.sovbit.host)

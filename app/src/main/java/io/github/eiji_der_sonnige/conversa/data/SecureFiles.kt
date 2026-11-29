@@ -18,11 +18,28 @@ import java.io.File
 object SecureFiles {
     private const val TAG = "SecureFiles"
     const val INBOX = "inbox.json"
+    /** Bei gesperrtem Gerät per Double Ratchet entschlüsselte Rumors (der Ratchet ist danach weitergeschaltet). */
+    const val INBOX_DR = "inbox_dr.json"
+    /** Forward Secrecy (H2): eigene PreKeys und ein Ratchet-State je Kontakt ([RATCHET_PREFIX] + pubkey). */
+    const val PREKEYS = "prekeys.json"
+    const val RATCHET_PREFIX = "dr_"
 
-    /** Diese Dateien müssen auch bei gesperrtem Gerät lesbar sein (Hintergrundempfang). */
-    private val RECEIVE_FILES = setOf(AppSettings.FILE, INBOX)
+    /**
+     * Diese Dateien müssen auch bei gesperrtem Gerät les- und schreibbar sein (Hintergrundempfang). Ratchet-States
+     * gehören dazu: Jede empfangene Nachricht schaltet den Ratchet weiter, und ein nicht gespeicherter State
+     * würde die Session zerstören. Forward Secrecy für bereits empfangene Nachrichten bleibt davon unberührt.
+     */
+    private val RECEIVE_FILES = setOf(AppSettings.FILE, INBOX, INBOX_DR, PREKEYS)
 
-    private fun tierFor(name: String) = if (name in RECEIVE_FILES) Vault.Tier.RECEIVE else Vault.Tier.PROTECTED
+    private fun tierFor(name: String) =
+        if (name in RECEIVE_FILES || name.startsWith(RATCHET_PREFIX)) Vault.Tier.RECEIVE else Vault.Tier.PROTECTED
+
+    /** Namen aller Dateien mit diesem Präfix (z. B. alle Ratchet-States). */
+    @Synchronized
+    fun list(ctx: Context, prefix: String): List<String> =
+        (dir(ctx).listFiles()?.map { it.name }.orEmpty() + pending.keys)
+            .filter { it.startsWith(prefix) && !it.endsWith(".new") && !it.endsWith(".bak") }
+            .distinct()
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "secure").apply { mkdirs() }
 

@@ -2,6 +2,34 @@
 
 Alle nennenswerten Änderungen an Conversa. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
+## [Unveröffentlicht]
+Forward Secrecy (H2) als Opt-in.
+
+### Sicherheit
+- **H2: Forward Secrecy (Double Ratchet, X3DH)** – neue Option „Forward Secrecy (nur ein Gerät)“, standardmäßig aus.
+  Sind beide Seiten eingeschaltet, bekommt jede Nachricht einen eigenen, danach gelöschten Schlüssel. Wer die Option
+  nutzt, veröffentlicht ein PreKey-Bundle (Kind 30078, d-Tag aus dem Schlüssel abgeleitet); Ausschalten zieht es
+  zurück und stellt Kontakte per Steuernachricht wieder auf NIP-44 um. Eigene Kopien für weitere Geräte bleiben NIP-44.
+- Signed PreKey wird wöchentlich erneuert (der vorherige bleibt eine Woche gültig), One-Time PreKeys werden
+  zufällig gewählt, nach Gebrauch gelöscht und automatisch aufgefüllt. Wiederholt eingespielte
+  Initialisierungsnachrichten werden abgelehnt.
+- Entschlüsselung ist transaktional: Manipulierte Nachrichten können eine Session nicht beschädigen.
+- Gleichzeitig begonnene Sessions werden eindeutig aufgelöst; verliert ein Gerät seine Session (z. B. Neuinstallation),
+  wird automatisch eine neue begonnen.
+
+### Verbessert
+- Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim
+  Abmelden gelöscht. Bei gesperrtem Gerät entschlüsselte Ratchet-Nachrichten werden zusätzlich gepuffert.
+- Beim Abmelden wird das PreKey-Bundle zurückgezogen und Kontakte werden umgestellt.
+- Datenschutzhinweise (DE/EN) um das PreKey-Bundle und die lokalen Session-Daten ergänzt.
+- Texte in Chat und 2FA-Einrichtung über `LocalResources` (Lint-Fehler behoben, korrekt bei Sprachwechsel).
+
+### Getestet (Emulator, Android 17, Release-Build, Gegenstelle per `DrProbe`)
+- Bundle wird beim Einschalten veröffentlicht (50 One-Time PreKeys), beim Ausschalten zurückgezogen
+- Erste Nachricht der Gegenstelle (X3DH) kommt als Nachrichtenanfrage an; Antworten in beide Richtungen per Ratchet,
+  Lesebestätigung per Ratchet
+- Ausschalten: Steuernachricht „off“ per Ratchet, danach wieder NIP-44
+
 ## [1.4.1] – 2026-11-29 (Build 10)
 Sicherheitsupdate: zufällige Zeitstempel für Lesebestätigungen/Anrufsignale, Medien-Laden über eigene Blossom-Server,
 2FA-Warnung vor otpauth-Link, Zwei-Tier-Keystore, Passwort-Warnung, Login-Versuch-Begrenzung (5 Versuche → 5 Min. Sperre).

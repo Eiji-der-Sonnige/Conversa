@@ -72,6 +72,7 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
     var confirmLogout by remember { mutableStateOf(false) }
     var disable2fa by remember { mutableStateOf(false) }
     var explainBackground by remember { mutableStateOf(false) }
+    var explainFs by remember { mutableStateOf(false) }
 
     BackHandler { vm.navigate(Screen.Chats) }
 
@@ -131,6 +132,16 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
                 }
                 Text(
                     stringResource(R.string.auto_load_media_text),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                HorizontalDivider()
+                SwitchRow(stringResource(R.string.forward_secrecy), current.forwardSecrecy) {
+                    if (it) explainFs = true
+                    else vm.saveLocalSettings(readReceipts = current.readReceipts, background = current.background, forwardSecrecy = false)
+                }
+                Text(
+                    if (current.forwardSecrecy) stringResource(R.string.forward_secrecy_on)
+                    else stringResource(R.string.forward_secrecy_off),
                     style = MaterialTheme.typography.bodySmall
                 )
                 HorizontalDivider()
@@ -216,6 +227,26 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
                 }) { Text(stringResource(R.string.turn_on)) }
             },
             dismissButton = { TextButton({ explainBackground = false }) { Text(stringResource(R.string.cancel)) } }
+        )
+    }
+    if (explainFs) {
+        AlertDialog(
+            onDismissRequest = { explainFs = false },
+            title = { Text(stringResource(R.string.forward_secrecy_q)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.forward_secrecy_text1))
+                    Text(stringResource(R.string.forward_secrecy_text2))
+                    Text(stringResource(R.string.forward_secrecy_text3), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    explainFs = false
+                    vm.saveLocalSettings(readReceipts = current.readReceipts, background = current.background, forwardSecrecy = true)
+                }) { Text(stringResource(R.string.turn_on)) }
+            },
+            dismissButton = { TextButton({ explainFs = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     if (disable2fa) {

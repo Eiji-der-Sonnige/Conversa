@@ -87,4 +87,12 @@ object Secp256k1 {
         val pub = requireNotNull(liftX(pubX)) { "Ungültiger öffentlicher Schlüssel" }
         return pub.multiply(BigInteger(1, priv)).normalize().affineXCoord.encoded
     }
+
+    /** Alias für BIP-340 Schnorr Signatur (Nostr-kompatibel). */
+    fun schnorrSign(msg: ByteArray, priv: ByteArray, aux: ByteArray = randomBytes(32)): ByteArray =
+        sign(msg, priv, aux)
+
+    /** Alias für BIP-340 Schnorr Verifikation (Nostr-kompatibel). */
+    fun schnorrVerify(pubX: ByteArray, sig: ByteArray, msg: ByteArray): Boolean =
+        verify(sig, msg, pubX)
 }

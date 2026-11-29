@@ -208,6 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         viewModelScope.launch(Dispatchers.IO) {
+            _messenger.value?.beforeLogout()
             ConnectionService.stop(ctx)
             Session.stop()
             SecureFiles.wipeAll(ctx)
@@ -372,12 +373,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         readReceipts: Boolean,
         background: Boolean,
         autoLoadMedia: Boolean = _settings.value.autoLoadMedia,
+        forwardSecrecy: Boolean = _settings.value.forwardSecrecy,
     ) {
-        val s = _settings.value.copy(readReceipts = readReceipts, background = background, autoLoadMedia = autoLoadMedia)
+        val old = _settings.value
+        val s = old.copy(readReceipts = readReceipts, background = background, autoLoadMedia = autoLoadMedia,
+            forwardSecrecy = forwardSecrecy)
         viewModelScope.launch(Dispatchers.IO) {
             AppSettings.save(ctx, s)
             _settings.value = s
             _messenger.value?.settings = s
+            if (old.forwardSecrecy != s.forwardSecrecy) _messenger.value?.onForwardSecrecyChanged(s.forwardSecrecy)
             if (s.background) ConnectionService.start(ctx) else ConnectionService.stop(ctx)
         }
     }

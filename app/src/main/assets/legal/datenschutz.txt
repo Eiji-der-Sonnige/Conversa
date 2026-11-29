@@ -1,5 +1,5 @@
 DATENSCHUTZHINWEISE
-Stand: 28.11.2026
+Stand: 29.11.2026
 
 1. Grundsatz
 Conversa ist ein nicht-kommerzielles Open-Source-Hobbyprojekt. Die Entwickler betreiben keine Server und erhalten keinerlei Daten der Nutzer – weder Kontodaten noch Nachrichten, Kontakte, Medien, IP-Adressen oder Nutzungsstatistiken. Sie erheben, speichern oder verarbeiten über die App keine personenbezogenen Daten.
@@ -13,6 +13,7 @@ Folgende Daten werden ausschließlich lokal auf dem Gerät gespeichert und mit e
 - Gruppen (Name, Mitglieder, Admins als signierte Zustände),
 - Nachrichten samt Zustellstatus, die Kennungen gelöschter Nachrichten und der Zwischenspeicher für Medien,
 - das Geheimnis der Zwei-Faktor-Authentifizierung (falls aktiviert),
+- bei eingeschalteter Option „Forward Secrecy“: die privaten Einmal-Schlüssel (PreKeys) und je Kontakt der Zustand der verschlüsselten Sitzung (Double Ratchet). Diese Daten sind auch bei gesperrtem Gerät nutzbar, damit Nachrichten im Hintergrund ankommen,
 - Netzwerkeinstellungen.
 Eigene Sprachaufnahmen liegen nur bis zum Senden bzw. Verwerfen unverschlüsselt im privaten App-Speicher und werden danach gelöscht. Das Passwort selbst wird nicht gespeichert. Alle lokalen Daten werden beim Abmelden oder bei der Deinstallation gelöscht. Es werden keine Backups angelegt.
 
@@ -25,6 +26,7 @@ a) Nostr-Relays (voreingestellt: relay.damus.io, nos.lol, relay.primal.net, nost
 - Ende-zu-Ende-verschlüsselte Nachrichten-Hüllen („Gift Wraps“), die den öffentlichen Schlüssel des Empfängers enthalten, jedoch nicht den Absender, den Inhalt oder den genauen Zeitpunkt,
 - ein verschlüsseltes Konto-Event (Kontakte, blockierte Absender, bestätigte Gruppen, 2FA-Einstellung), das nur mit dem eigenen Schlüssel lesbar ist, aber dem öffentlichen Schlüssel zugeordnet werden kann. Nur lokal vergebene Anzeigenamen (Umbenennen) werden nicht übertragen,
 - ebenso verschlüsselt: Löschhinweise und Lesebestätigungen (siehe d).
+- nur bei eingeschalteter Option „Forward Secrecy“: ein unverschlüsseltes Schlüssel-Event („PreKey-Bundle“) mit öffentlichen Einmal-Schlüsseln, das dem eigenen öffentlichen Schlüssel zugeordnet ist und erkennen lässt, dass die Option genutzt wird. Es enthält keine Kontakte oder Inhalte und wird beim Ausschalten der Option sowie beim Abmelden durch ein leeres Event ersetzt.
 - Bei eingeschaltetem Hintergrundempfang besteht die Verbindung dauerhaft; die Relays sehen dadurch, wann das Gerät online ist.
 
 b) Blossom-Medien-Server (voreingestellt: nostr.download, blossom.yakihonne.com, files.sovbit.host)

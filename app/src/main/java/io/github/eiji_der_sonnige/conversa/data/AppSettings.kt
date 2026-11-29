@@ -18,6 +18,11 @@ data class AppSettings(
     val background: Boolean = false,
     /** Bilder und Sprachnachrichten angenommener Kontakte sofort laden. Aus: erst nach Tippen. */
     val autoLoadMedia: Boolean = true,
+    /**
+     * Forward Secrecy (Double Ratchet, H2) – gilt nur für dieses Gerät. Nur sinnvoll, wenn das Konto auf genau
+     * einem Gerät genutzt wird: Per Ratchet verschlüsselte Nachrichten kann nur dieses Gerät lesen.
+     */
+    val forwardSecrecy: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("relays", JSONArray(relays))
@@ -26,6 +31,7 @@ data class AppSettings(
         .put("relayOnly", relayOnlyCalls).put("tor", useTor)
         .put("receipts", readReceipts).put("background", background)
         .put("autoMedia", autoLoadMedia)
+        .put("fs", forwardSecrecy)
 
     companion object {
         val DEFAULT_RELAYS = listOf(
@@ -59,6 +65,7 @@ data class AppSettings(
                 readReceipts = o.optBoolean("receipts", true),
                 background = o.optBoolean("background", false),
                 autoLoadMedia = o.optBoolean("autoMedia", true),
+                forwardSecrecy = o.optBoolean("fs", false),
             )
         }
 

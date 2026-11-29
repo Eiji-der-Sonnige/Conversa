@@ -171,6 +171,13 @@
     <string name="load_voice">🎤 Sprachnachricht laden</string>
     <string name="auto_load_media">Medien automatisch laden</string>
     <string name="auto_load_media_text">Bilder und Sprachnachrichten von Kontakten werden sofort geladen, zuerst über deine eigenen Medien-Server. Ist es aus, lädt Conversa erst nach Tippen. Von Unbekannten wird nie automatisch geladen.</string>
+    <string name="forward_secrecy">Forward Secrecy (nur ein Gerät)</string>
+    <string name="forward_secrecy_off">Aus: Nachrichten sind mit deinem Schlüssel verschlüsselt und auf all deinen Geräten lesbar.</string>
+    <string name="forward_secrecy_on">Aktiv: Mit Kontakten, die es ebenfalls nutzen, bekommt jede Nachricht einen eigenen Schlüssel. Diese Nachrichten sind nur auf diesem Gerät lesbar.</string>
+    <string name="forward_secrecy_q">Forward Secrecy einschalten?</string>
+    <string name="forward_secrecy_text1">Jede Nachricht wird mit einem eigenen, danach gelöschten Schlüssel verschlüsselt (Double Ratchet, wie bei Signal). Wird dein Passwort oder Gerät später kompromittiert, bleiben frühere Nachrichten trotzdem unlesbar. Das gilt für Kontakte, die die Option ebenfalls eingeschaltet haben; mit allen anderen bleibt alles wie bisher.</string>
+    <string name="forward_secrecy_text2">⚠️ Nur auf einem Gerät nutzen: Solche Nachrichten kann ausschließlich dieses Gerät lesen. Auf weiteren Geräten oder nach einer Neuanmeldung fehlen sie im Verlauf. Deine eigenen gesendeten Nachrichten bleiben auf allen Geräten sichtbar.</string>
+    <string name="forward_secrecy_text3">Dafür veröffentlicht Conversa öffentliche Einmal-Schlüssel auf den Relays. Ausschalten zieht sie zurück und stellt deine Kontakte automatisch wieder um.</string>
     <string name="local_data">Lokale Daten</string>
     <string name="login">Anmelden</string>
     <string name="login_info">Kein Server, keine E-Mail, keine Telefonnummer. Dein geheimer Schlüssel wird nur auf diesem Gerät aus Benutzername + Passwort berechnet. Mit denselben Daten meldest du dich auf jedem Gerät an.\n\n⚠ Das Passwort kann nicht zurückgesetzt werden. Verlierst du es, ist das Konto verloren. Wähle ein langes, einzigartiges Passwort.</string>
