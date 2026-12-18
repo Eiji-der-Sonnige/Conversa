@@ -146,6 +146,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.IO) { Session.stop() }
                     _screen.value = Screen.Login
                     _error.value = ctx.getString(R.string.err_unknown_account)
+                    // Falsches Passwort zählt als Fehlversuch (bisher wurden nur Netzwerkfehler gezählt).
+                    recordFailedLogin(isNewAccount = false)
                     return@launch
                 }
                 val totp = m.applyAccount(account)
