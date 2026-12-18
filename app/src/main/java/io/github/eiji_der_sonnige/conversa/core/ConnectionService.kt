@@ -12,7 +12,6 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import io.github.eiji_der_sonnige.conversa.data.AppSettings
-import io.github.eiji_der_sonnige.conversa.data.SecureFiles
 import kotlin.concurrent.thread
 
 /**
@@ -81,7 +80,7 @@ class ConnectionService : Service() {
             val pending = goAsync()
             thread(name = "conversa-boot") {
                 try {
-                    if (AppSettings.load(ctx).background && SecureFiles.exists(ctx, Session.FILE)) start(ctx)
+                    if (AppSettings.load(ctx).background && Session.hasSaved(ctx)) start(ctx)
                 } finally {
                     pending.finish()
                 }

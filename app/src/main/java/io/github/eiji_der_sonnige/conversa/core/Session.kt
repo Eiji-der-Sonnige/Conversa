@@ -18,7 +18,15 @@ import kotlinx.coroutines.flow.StateFlow
  * dieselbe Verbindung weiterverwendet.
  */
 object Session {
-    const val FILE = "session.json"
+    /**
+     * Gespeicherte Sitzung: Version (1 Byte) + privater Schlüssel (32 Byte) + Benutzername (UTF-8). Binär statt
+     * JSON, damit der Schlüssel nie als (nicht überschreibbarer) Hex-String im Speicher liegt (N1).
+     */
+    const val FILE = "session.bin"
+    /** Format bis 1.4.x: JSON mit dem Schlüssel als Hex-String. Wird beim ersten Lesen umgestellt. */
+    private const val LEGACY_FILE = "session.json"
+    private const val FORMAT = 1
+    private const val TAG = "Session"
 
     private val _messenger = MutableStateFlow<Messenger?>(null)
     val messenger: StateFlow<Messenger?> = _messenger
@@ -27,6 +35,45 @@ object Session {
     @Volatile private var foreground = false
 
     fun current(): Messenger? = _messenger.value
+
+    /** Gibt es eine gespeicherte Sitzung (auch im alten Format)? */
+    fun hasSaved(ctx: Context): Boolean = SecureFiles.exists(ctx, FILE) || SecureFiles.exists(ctx, LEGACY_FILE)
+
+    /** Speichert die Sitzung nach erfolgreicher Anmeldung. */
+    fun save(ctx: Context, identity: Identity) {
+        val user = identity.username.toByteArray(Charsets.UTF_8)
+        val data = ByteArray(1 + 32 + user.size)
+        data[0] = FORMAT.toByte()
+        identity.privKey.copyInto(data, 1)
+        user.copyInto(data, 33)
+        try {
+            SecureFiles.write(ctx, FILE, data)
+        } finally {
+            data.fill(0)
+        }
+    }
+
+    /**
+     * Liest die gespeicherte Sitzung, `null` wenn keine da ist.
+     * @throws io.github.eiji_der_sonnige.conversa.crypto.VaultLockedException erst nach dem Entsperren lesbar
+     */
+    private fun load(ctx: Context): Identity? {
+        SecureFiles.read(ctx, FILE)?.let { d ->
+            try {
+                if (d.size < 1 + 32 + 1 || d[0] != FORMAT.toByte()) return null
+                return Identity(d.copyOfRange(1, 33), String(d, 33, d.size - 33, Charsets.UTF_8))
+            } finally {
+                d.fill(0)
+            }
+        }
+        val old = SecureFiles.readJson(ctx, LEGACY_FILE) ?: return null
+        val identity = Identity(old.getString("priv").hexToBytes(), old.getString("user"))
+        save(ctx, identity)
+        // Alte Datei erst löschen, wenn die neue wirklich geschrieben ist.
+        if (!SecureFiles.isPending(FILE)) SecureFiles.delete(ctx, LEGACY_FILE)
+        AppLog.i(TAG, "Sitzung ins Binärformat umgestellt")
+        return identity
+    }
 
     @Synchronized
     fun start(ctx: Context, identity: Identity, settings: AppSettings): Messenger {
@@ -50,8 +97,8 @@ object Session {
     fun restore(ctx: Context): Messenger? {
         _messenger.value?.let { return it }
         return try {
-            val s = SecureFiles.readJson(ctx, FILE) ?: return null
-            start(ctx, Identity(s.getString("priv").hexToBytes(), s.getString("user")), AppSettings.load(ctx))
+            val identity = load(ctx) ?: return null
+            start(ctx, identity, AppSettings.load(ctx))
                 .also { waitingForUnlock = false }
         } catch (e: VaultLockedException) {
             waitingForUnlock = true
@@ -82,9 +129,13 @@ object Session {
         }
     }
 
+    /** Beendet den Messenger und überschreibt den privaten Schlüssel im Speicher (N1). */
     @Synchronized
     fun stop() {
-        _messenger.value?.stop()
+        _messenger.value?.let {
+            it.stop()
+            it.identity.wipe()
+        }
         _messenger.value = null
     }
 

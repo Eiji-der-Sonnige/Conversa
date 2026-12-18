@@ -3,6 +3,7 @@ package io.github.eiji_der_sonnige.conversa.crypto
 import io.github.eiji_der_sonnige.conversa.R
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
+import org.bouncycastle.util.Strings
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +15,12 @@ import org.json.JSONObject
 class Identity(val privKey: ByteArray, val username: String) {
     val pubHex: String = Secp256k1.pubKeyXOnly(privKey).toHex()
     val npub: String get() = Npub.encode(pubHex)
+
+    /**
+     * Überschreibt den privaten Schlüssel im Speicher (N1), z. B. beim Abmelden. Danach ist die Identität
+     * unbrauchbar: Signieren und Entschlüsseln schlagen fehl.
+     */
+    fun wipe() = privKey.fill(0)
 }
 
 /**
@@ -133,9 +140,20 @@ object KeyDerivation {
             .build()
         val gen = Argon2BytesGenerator()
         gen.init(params)
+        // Passwort selbst nach UTF-8 umwandeln (wie Bouncy Castle intern), damit die Bytes danach überschrieben
+        // werden können (N1). Ergebnis identisch mit generateBytes(CharArray, ...).
+        val pwBytes = Strings.toUTF8ByteArray(password)
         var key = ByteArray(32)
-        gen.generateBytes(password, key)
-        while (!Secp256k1.isValidPrivKey(key)) key = sha256(key)
+        try {
+            gen.generateBytes(pwBytes, key)
+        } finally {
+            pwBytes.fill(0)
+        }
+        while (!Secp256k1.isValidPrivKey(key)) {
+            val next = sha256(key)
+            key.fill(0)
+            key = next
+        }
         return Identity(key, user)
     }
 
@@ -203,28 +221,73 @@ object KeyDerivation {
      * sowie Wiederholungen. Lange Passphrasen (ab 20 Zeichen) brauchen nur 2 Zeichenklassen.
      */
     fun passwordProblem(pw: CharArray, username: String = ""): Int? {
-        val s = String(pw)
         if (pw.size < 12) return R.string.pw_min_length
         val classes = listOf(
             pw.any { it.isLowerCase() }, pw.any { it.isUpperCase() },
             pw.any { it.isDigit() }, pw.any { !it.isLetterOrDigit() }
         ).count { it }
         if (classes < (if (pw.size >= 20) 2 else 3)) return R.string.pw_classes
-        val lower = s.lowercase()
-        val user = normalizeUsername(username)
-        if (user.length >= 3 && lower.contains(user)) return R.string.pw_contains_username
-        if (Regex("(.)\\1{3,}").containsMatchIn(lower)) return R.string.pw_pattern
-        if (SEQUENCES.any { seq -> (0..seq.length - 4).any { lower.contains(seq.substring(it, it + 4)) } }) {
-            return R.string.pw_pattern
+        // Ohne String arbeiten (N1): Strings lassen sich nicht überschreiben. Alle Hilfspuffer werden geleert.
+        val lower = CharArray(pw.size) { pw[it].lowercaseChar() }
+        var letters = CharArray(0)
+        var word = CharArray(0)
+        try {
+            val user = normalizeUsername(username)
+            if (user.length >= 3 && lower.indexOf(user) >= 0) return R.string.pw_contains_username
+            if (lower.hasRun(4)) return R.string.pw_pattern
+            if (SEQUENCES.any { seq -> (0..seq.length - 4).any { lower.indexOf(seq, it, 4) >= 0 } }) {
+                return R.string.pw_pattern
+            }
+            // Buchstabenkern ohne Ziffern/Zeichen, Leetspeak zurückübersetzt: „P@ssw0rt2026!“ -> „passwort“
+            letters = lower.filterLetters { it }
+            val first = lower.indexOfFirst { it.isLetter() }
+            val last = lower.indexOfLast { it.isLetter() }
+            word = if (first < 0) CharArray(0) else lower.copyOfRange(first, last + 1).let { core ->
+                try { core.filterLetters { c -> LEET[c] ?: c } } finally { core.fill('\u0000') }
+            }
+            if (letters.size < 5 && word.size < 5 && pw.size < 16) return R.string.pw_pattern
+            val common = { core: CharArray ->
+                COMMON.any { core.startsWith(it) && core.size - it.length <= 2 }
+            }
+            if (common(letters) || common(word)) return R.string.pw_common
+            return null
+        } finally {
+            lower.fill('\u0000')
+            letters.fill('\u0000')
+            word.fill('\u0000')
         }
-        // Buchstabenkern ohne Ziffern/Zeichen, Leetspeak zurückübersetzt: „P@ssw0rt2026!“ -> „passwort“
-        val letters = lower.filter { it.isLetter() }
-        val word = lower.dropWhile { !it.isLetter() }.dropLastWhile { !it.isLetter() }
-            .map { LEET[it] ?: it }.filter { it.isLetter() }.joinToString("")
-        if (letters.length < 5 && word.length < 5 && pw.size < 16) return R.string.pw_pattern
-        val common = { core: String -> COMMON.any { core == it || (core.startsWith(it) && core.length - it.length <= 2) } }
-        if (common(letters) || common(word)) return R.string.pw_common
-        return null
+    }
+
+    /** Position von [sub] (bzw. dessen Ausschnitt ab [from], Länge [len]) in diesem Puffer, sonst -1. */
+    private fun CharArray.indexOf(sub: String, from: Int = 0, len: Int = sub.length): Int {
+        outer@ for (i in 0..size - len) {
+            for (j in 0 until len) if (this[i + j] != sub[from + j]) continue@outer
+            return i
+        }
+        return -1
+    }
+
+    private fun CharArray.startsWith(prefix: String): Boolean =
+        size >= prefix.length && prefix.indices.all { this[it] == prefix[it] }
+
+    /** Mindestens [n] gleiche Zeichen hintereinander. */
+    private fun CharArray.hasRun(n: Int): Boolean {
+        var run = 1
+        for (i in 1 until size) {
+            run = if (this[i] == this[i - 1]) run + 1 else 1
+            if (run >= n) return true
+        }
+        return false
+    }
+
+    /** Zeichen abbilden und nur Buchstaben behalten, ohne Zwischen-String oder Liste. */
+    private inline fun CharArray.filterLetters(map: (Char) -> Char): CharArray {
+        var n = 0
+        for (c in this) if (map(c).isLetter()) n++
+        val out = CharArray(n)
+        var k = 0
+        for (c in this) { val m = map(c); if (m.isLetter()) out[k++] = m }
+        return out
     }
 
     private val LEET = mapOf('0' to 'o', '1' to 'i', '3' to 'e', '4' to 'a', '5' to 's', '7' to 't', '@' to 'a', '$' to 's', '!' to 'i')

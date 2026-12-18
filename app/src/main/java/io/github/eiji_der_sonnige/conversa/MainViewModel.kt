@@ -13,8 +13,6 @@ import io.github.eiji_der_sonnige.conversa.crypto.Identity
 import io.github.eiji_der_sonnige.conversa.crypto.KeyDerivation
 import io.github.eiji_der_sonnige.conversa.crypto.Npub
 import io.github.eiji_der_sonnige.conversa.crypto.Totp
-import io.github.eiji_der_sonnige.conversa.crypto.hexToBytes
-import io.github.eiji_der_sonnige.conversa.crypto.toHex
 import io.github.eiji_der_sonnige.conversa.data.AppSettings
 import io.github.eiji_der_sonnige.conversa.data.AuthLimits
 import io.github.eiji_der_sonnige.conversa.data.ChatMessage
@@ -115,31 +113,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- Anmeldung
 
+    /** Die übergebenen Passwort-Puffer gehören danach dem ViewModel und werden in jedem Fall geleert (N1). */
     fun login(username: String, password: CharArray, confirm: CharArray?, newAccount: Boolean) {
-        if (_busy.value) return
+        fun wipe() {
+            password.fill('\u0000')
+            confirm?.fill('\u0000')
+        }
+        if (_busy.value) return wipe()
         val locked = AuthLimits.remainingMs(loginLimit, System.currentTimeMillis(), LOGIN_LOCKOUT_MS)
         if (locked > 0) {
             _error.value = ctx.getString(R.string.err_too_many, (locked / 1000 + 1).toInt())
-            return
+            return wipe()
         }
         val user = KeyDerivation.normalizeUsername(username)
         if (user.length < 3) {
             _error.value = ctx.getString(R.string.err_username)
-            return
+            return wipe()
         }
         if (newAccount) {
-            KeyDerivation.passwordProblem(password, user)?.let { _error.value = ctx.getString(it); return }
+            KeyDerivation.passwordProblem(password, user)?.let { _error.value = ctx.getString(it); return wipe() }
             if (confirm == null || !password.contentEquals(confirm)) {
                 _error.value = ctx.getString(R.string.err_pw_mismatch)
-                return
+                return wipe()
             }
         }
+        confirm?.fill('\u0000')
         _busy.value = true
         viewModelScope.launch {
             try {
-                val (identity, m, account) = openAccount(user, password, newAccount)
-                password.fill('\u0000')
-                confirm?.fill('\u0000')
+                val (identity, m, account) = try {
+                    openAccount(user, password, newAccount)
+                } finally {
+                    password.fill('\u0000')
+                }
                 // Sicherheitsfund H1: Ein Tippfehler im Passwort (bzw. falscher Benutzername) ergibt einen anderen
                 // Schlüssel und damit ein leeres „Konto“. Statt still eine leere Sitzung anzulegen, eindeutig melden.
                 if (!newAccount && account == null) {
@@ -193,14 +199,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val v2 = withContext(Dispatchers.Default) { KeyDerivation.derive(user, password, KdfVersion.V2) }
         val m2 = withContext(Dispatchers.IO) { startMessenger(v2) }
         val acc2 = withContext(Dispatchers.IO) { m2.fetchAccount() }
-        if (acc2 != null || newAccount) return Triple(v2, m2, acc2)
+        // Den nicht gewählten Schlüssel überschreiben (N1); sein Messenger ist bereits beendet.
+        if (acc2 != null || newAccount) return Triple(v2, m2, acc2).also { v1.wipe() }
         val m = withContext(Dispatchers.IO) { startMessenger(v1) }
+        v2.wipe()
         return Triple(v1, m, null)
     }
 
     private suspend fun finishLogin(identity: Identity) {
         withContext(Dispatchers.IO) {
-            SecureFiles.writeJson(ctx, Session.FILE, JSONObject().put("priv", identity.privKey.toHex()).put("user", identity.username))
+            Session.save(ctx, identity)
         }
         setLoginLimit(AuthLimits.Limit())
         _screen.value = Screen.Chats

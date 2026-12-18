@@ -67,7 +67,8 @@ object SecureFiles {
             writeNow(ctx, name, data)
             pending.remove(name)
         } catch (e: VaultLockedException) {
-            pending[name] = data
+            // Kopie: Aufrufer dürfen ihren Puffer nach dem Schreiben überschreiben (N1).
+            pending[name] = data.copyOf()
         }
     }
 
@@ -109,6 +110,10 @@ object SecureFiles {
         pending.remove(name)
         AtomicFile(File(dir(ctx), name)).delete()
     }
+
+    /** Wartet diese Datei noch auf das Entsperren? */
+    @Synchronized
+    fun isPending(name: String): Boolean = name in pending
 
     /** Wartet noch etwas auf das Entsperren? */
     @Synchronized

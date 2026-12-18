@@ -36,6 +36,11 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), 
   eigener BigInteger-Arithmetik. Alles, was den privaten Schlüssel berührt, läuft jetzt konstantzeitig (kein
   Timing-Seitenkanal). Identitäten, Signaturen und NIP-44-Schlüssel bleiben bitgenau gleich (Vergleichstest gegen die
   alte Fassung). Die APK wird je Prozessortyp etwa 0,5–1,5 MB größer.
+- **N1: Geheimnisse kürzer und überschreibbar im Speicher.** Passwortfelder nutzen das sichere Textfeld von
+  Compose (kein Kopieren, kein String-State, beim Verlassen geleert); Passwortprüfung und Schlüsselableitung arbeiten
+  auf Zeichen- bzw. Byte-Puffern, die danach überschrieben werden. Die gespeicherte Sitzung ist binär statt JSON mit
+  Hex-String (wird beim ersten Start automatisch umgestellt). Beim Abmelden wird der private Schlüssel überschrieben.
+  Grenze: Android und die Tastatur halten Eingaben teils selbst als String; das lässt sich aus der App nicht verhindern.
 
 ### Verbessert
 - Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim
