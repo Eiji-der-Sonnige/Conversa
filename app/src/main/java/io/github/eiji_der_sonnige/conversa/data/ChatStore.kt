@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import io.github.eiji_der_sonnige.conversa.core.GroupRules
 import io.github.eiji_der_sonnige.conversa.core.GroupState
+import io.github.eiji_der_sonnige.conversa.core.AppLog
+import io.github.eiji_der_sonnige.conversa.crypto.hexToBytes
+import io.github.eiji_der_sonnige.conversa.crypto.randomBytes
+import io.github.eiji_der_sonnige.conversa.crypto.toHex
 import io.github.eiji_der_sonnige.conversa.nostr.Event
 import org.json.JSONArray
 import org.json.JSONObject
@@ -72,9 +76,27 @@ data class GroupEntry(
 /**
  * Lokaler, verschlüsselter Cache für Kontakte und Nachrichten. Die maßgebliche Kopie liegt
  * verschlüsselt (Gift-Wrap) auf den dezentralen Relays und wird bei jedem Login neu synchronisiert.
+ *
+ * Speicherung (ab Format 3, N5): Kontakte, Gruppen und Einstellungen in einer Datei ([fileName]), die Nachrichten
+ * je Chat in Blöcken ([MessageChunks]). Geschrieben werden nur geänderte Blöcke; vorher wurde bei jeder Änderung
+ * (und jede Minute) der gesamte Verlauf aller Chats neu verschlüsselt.
  */
 class ChatStore(private val ctx: Context, owner: String, private val scope: CoroutineScope) {
     private val fileName = "chats_${owner.take(16)}.json"
+    private val chunkPrefix = "msg_${owner.take(16)}_"
+
+    /** Geräteeigenes Salz für Blockgrenzen und -namen (in der verschlüsselten Hauptdatei). */
+    private var salt: ByteArray = randomBytes(32)
+
+    /** Chats, deren Blöcke neu geschrieben werden müssen; [metaDirty]: die Hauptdatei. Geschützt durch [dirtyLock]. */
+    private val dirtyPeers = HashSet<String>()
+    private var metaDirty = false
+    private val dirtyLock = Any()
+
+    /** Zuletzt geschriebene Blöcke je Chat, und Blöcke, die erst nach dem Schreiben der Hauptdatei weg dürfen. */
+    private val savedChunks = HashMap<String, List<MessageChunks.Chunk>>()
+    private val obsoleteChunks = LinkedHashSet<String>()
+    private val saveLock = Any()
 
     private val _contacts = MutableStateFlow<Map<String, Contact>>(emptyMap())
     val contacts: StateFlow<Map<String, Contact>> = _contacts
@@ -118,6 +140,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
 
     private fun load() {
         val o = SecureFiles.readJson(ctx, fileName) ?: return
+        o.optString("salt").takeIf { it.length == 64 }?.let { salt = it.hexToBytes() } ?: run { metaDirty = true }
         lastSync = o.optLong("lastSync")
         totpSecret = o.optString("totp").takeIf { it.isNotEmpty() }
         synchronized(deleted) {
@@ -134,16 +157,109 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
         val legacy = o.optInt("v", 1) < 2
         _contacts.value = o.optJSONArray("contacts")?.objects()
             ?.map { Contact.fromJson(it) }?.associateBy { it.pubHex } ?: emptyMap()
-        _messages.value = o.optJSONArray("messages")?.objects()
-            ?.map { ChatMessage.fromJson(it) }
-            ?.map { if (legacy && it.status == MsgStatus.RECEIVED) it.copy(status = MsgStatus.READ) else it }
-            ?.groupBy { it.peer }
-            ?.mapValues { (_, v) -> v.sortedBy { it.createdAt } } ?: emptyMap()
+        val single = o.optJSONArray("messages")
+        if (single != null) {
+            // Format bis 2: alle Nachrichten in der Hauptdatei. Beim nächsten Speichern in Blöcke aufteilen.
+            _messages.value = single.objects()
+                .map { ChatMessage.fromJson(it) }
+                .map { if (legacy && it.status == MsgStatus.RECEIVED) it.copy(status = MsgStatus.READ) else it }
+                .groupBy { it.peer }
+                .mapValues { (_, v) -> v.sortedBy { it.createdAt } }
+            synchronized(dirtyLock) {
+                dirtyPeers.addAll(_messages.value.keys)
+                metaDirty = true
+            }
+        } else {
+            _messages.value = loadChunks(o.optJSONObject("chunks"))
+        }
+        removeOrphanChunks()
     }
 
-    private fun save() {
+    private fun loadChunks(index: JSONObject?): Map<String, List<ChatMessage>> {
+        if (index == null) return emptyMap()
+        val out = HashMap<String, List<ChatMessage>>()
+        for (peer in index.keys()) {
+            val chunks = index.getJSONArray(peer).strings().map { name ->
+                val msgs = try {
+                    SecureFiles.readJson(ctx, name)?.optJSONArray("m")?.objects()?.map { ChatMessage.fromJson(it) }
+                } catch (e: io.github.eiji_der_sonnige.conversa.crypto.VaultLockedException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (msgs == null) {
+                    // Fehlender oder beschädigter Block: Rest behalten, Verzeichnis beim nächsten Speichern bereinigen.
+                    AppLog.w(TAG, "Nachrichtenblock nicht lesbar")
+                    synchronized(dirtyLock) { dirtyPeers.add(peer) }
+                }
+                MessageChunks.Chunk(name, msgs.orEmpty())
+            }
+            savedChunks[peer] = chunks.filter { it.msgs.isNotEmpty() }
+            val all = chunks.flatMap { it.msgs }.filter { it.peer == peer }.sortedBy { it.createdAt }
+            if (all.isNotEmpty()) out[peer] = all
+        }
+        return out
+    }
+
+    /** Blöcke, auf die nichts mehr verweist (z. B. nach einem Absturz mitten im Speichern). */
+    private fun removeOrphanChunks() {
+        val referenced = savedChunks.values.flatten().map { it.name }.toSet()
+        SecureFiles.list(ctx, chunkPrefix).filter { it !in referenced }.forEach { SecureFiles.delete(ctx, it) }
+    }
+
+    private fun save() = synchronized(saveLock) {
+        val (peers, meta) = synchronized(dirtyLock) {
+            val p = dirtyPeers.toList()
+            dirtyPeers.clear()
+            val m = metaDirty
+            metaDirty = false
+            p to m
+        }
+        try {
+            saveChunks(peers, meta)
+        } catch (e: Exception) {
+            // Beim nächsten Mal erneut versuchen.
+            synchronized(dirtyLock) {
+                dirtyPeers.addAll(peers)
+                metaDirty = true
+            }
+            throw e
+        }
+    }
+
+    private fun saveChunks(peers: List<String>, meta: Boolean) {
+        val all = _messages.value
+        var indexChanged = false
+        for (peer in peers) {
+            val list = all[peer].orEmpty()
+            val old = savedChunks[peer].orEmpty()
+            val new = if (list.isEmpty()) emptyList() else MessageChunks.split(chunkPrefix, salt, peer, list)
+            val oldByName = old.associateBy { it.name }
+            for (c in new) {
+                if (oldByName[c.name]?.msgs != c.msgs) {
+                    SecureFiles.writeJson(ctx, c.name, JSONObject().put("m", JSONArray().apply { c.msgs.forEach { put(it.toJson()) } }))
+                }
+            }
+            val newNames = new.map { it.name }
+            if (newNames != old.map { it.name }) {
+                indexChanged = true
+                obsoleteChunks.addAll(old.map { it.name } - newNames.toSet())
+                obsoleteChunks.removeAll(newNames.toSet())
+            }
+            if (new.isEmpty()) savedChunks.remove(peer) else savedChunks[peer] = new
+        }
+        if (meta || indexChanged) writeMeta()
+        // Alte Blöcke erst löschen, wenn die Hauptdatei ohne sie wirklich geschrieben ist (sonst Datenverlust).
+        if (obsoleteChunks.isNotEmpty() && !SecureFiles.isPending(fileName)) {
+            obsoleteChunks.forEach { SecureFiles.delete(ctx, it) }
+            obsoleteChunks.clear()
+        }
+    }
+
+    private fun writeMeta() {
         val o = JSONObject()
-            .put("v", 2)
+            .put("v", 3)
+            .put("salt", salt.toHex())
             .put("lastSync", lastSync)
             .put("deleted", JSONArray().apply { synchronized(deleted) { deleted.forEach { put(it) } } })
             .put("deletedByPeer", JSONArray().apply { synchronized(deleted) { deletedByPeer.forEach { put(it) } } })
@@ -153,13 +269,18 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
             .put("groups", JSONArray().apply { _groups.value.values.forEach { put(it.toJson()) } })
             .put("deletedGroups", JSONArray().apply { synchronized(deleted) { deletedGroups.forEach { put(it) } } })
             .put("contacts", JSONArray().apply { _contacts.value.values.forEach { put(it.toJson()) } })
-            .put("messages", JSONArray().apply {
-                _messages.value.values.forEach { list -> list.forEach { put(it.toJson()) } }
+            .put("chunks", JSONObject().apply {
+                savedChunks.forEach { (peer, chunks) -> put(peer, JSONArray(chunks.map { it.name })) }
             })
         SecureFiles.writeJson(ctx, fileName, o)
     }
 
-    private fun scheduleSave() {
+    /** Merkt Änderungen vor: [peer] = Nachrichten dieses Chats, [meta] = Kontakte, Gruppen, Einstellungen usw. */
+    private fun scheduleSave(peer: String? = null, meta: Boolean = peer == null) {
+        synchronized(dirtyLock) {
+            if (peer != null) dirtyPeers.add(peer)
+            if (meta) metaDirty = true
+        }
         synchronized(this) {
             saveJob?.cancel()
             saveJob = scope.launch {
@@ -202,7 +323,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
             deletedGroups.add(gid)
             while (deletedGroups.size > MAX_DELETED_GROUPS) deletedGroups.remove(deletedGroups.first())
         }
-        scheduleSave()
+        scheduleSave(groupChatKey(gid), meta = true)
     }
 
     fun pendingInviteCount(): Int = _groups.value.values.count { !it.accepted && !it.removed }
@@ -242,7 +363,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
         _contacts.update { it - pub }
         _messages.update { it - pub }
         _aliases.update { it - pub }
-        scheduleSave()
+        scheduleSave(pub, meta = true)
     }
 
     private fun isDeleted(m: ChatMessage): Boolean =
@@ -263,17 +384,25 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
                 list.toMutableList().also { it[idx] = m.copy(status = old.status.merge(m.status)) }
             } else {
                 isNew = true
-                (list + m).sortedBy { it.createdAt }
+                // Einsortieren statt jedes Mal den ganzen Chat zu sortieren: hinter allen mit gleicher oder früherer
+                // Zeit (wie die stabile Sortierung vorher).
+                var lo = 0
+                var hi = list.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (list[mid].createdAt <= m.createdAt) lo = mid + 1 else hi = mid
+                }
+                ArrayList<ChatMessage>(list.size + 1).apply { addAll(list); add(lo, m) }
             }
             all + (m.peer to newList)
         }
-        scheduleSave()
+        scheduleSave(m.peer)
         return isNew
     }
 
     fun removeMessage(peer: String, id: String) {
         _messages.update { all -> all + (peer to all[peer].orEmpty().filterNot { it.id == id }) }
-        scheduleSave()
+        scheduleSave(peer)
     }
 
     /**
@@ -298,7 +427,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
             target.addAll(if (onlyFromPeer) ids.map { "$peer:$it" } else ids)
             while (target.size > MAX_DELETED) target.remove(target.first())
         }
-        scheduleSave()
+        scheduleSave(peer, meta = true) // Lösch-IDs stehen in der Hauptdatei
         return removed
     }
 
@@ -314,7 +443,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
                 }
             })
         }
-        scheduleSave()
+        scheduleSave(peer)
     }
 
     /** Markiert alle ungelesenen empfangenen Nachrichten eines Chats als gelesen und liefert sie. */
@@ -326,7 +455,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
             if (unread.isEmpty()) all
             else all + (peer to list.map { if (!it.fromMe && it.status == MsgStatus.RECEIVED) it.copy(status = MsgStatus.READ) else it })
         }
-        if (unread.isNotEmpty()) scheduleSave()
+        if (unread.isNotEmpty()) scheduleSave(peer)
         return unread
     }
 
@@ -336,6 +465,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
     }
 
     companion object {
+        private const val TAG = "ChatStore"
         private const val MAX_DELETED = 20_000
         const val MAX_NAME = 64
         private const val MAX_DELETED_GROUPS = 1000

@@ -45,6 +45,11 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), 
   Arbeitsspeicher aufgenommen (memfd), Videos und Sprachnachrichten werden direkt aus dem Speicher abgespielt. Vorher
   lagen Aufnahme bzw. entschlüsseltes Medium bis zum Senden/Abspielen (nach einem Absturz bis zum nächsten Start) im
   App-Cache. Reste älterer Versionen werden beim Start gelöscht. Neuer, schlichter Videoplayer statt VideoView.
+- **N5: Verlauf wird in Blöcken gespeichert.** Bisher wurde bei jeder neuen Nachricht (und jede Minute) der gesamte
+  Verlauf aller Chats als eine Datei neu verschlüsselt geschrieben – ein Kontakt mit sehr vielen Nachrichten kostete
+  so Akku und Speicherzugriffe. Jetzt liegt jeder Chat in verschlüsselten Blöcken von im Mittel 256 Nachrichten
+  (höchstens 1024); geschrieben werden nur geänderte Blöcke. Die Blockgrenzen ergeben sich aus einem geräteeigenen,
+  geheimen Salz, Dateinamen verraten keinen Kontakt. Bestehende Verläufe werden beim ersten Start umgestellt.
 
 ### Verbessert
 - Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim
