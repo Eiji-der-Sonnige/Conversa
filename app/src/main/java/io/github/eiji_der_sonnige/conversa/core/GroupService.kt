@@ -20,7 +20,7 @@ import java.io.IOException
  * Relays sehen wie bei 1:1-Chats nur einzelne Empfänger-Schlüssel, aber keine Gruppe und keine Mitgliederliste.
  *
  * Mitglieder und Rechte stehen in signierten Zuständen ([GroupRules]); sie werden ebenfalls verschlüsselt an
- * alle (auch die gerade entfernten) Mitglieder verteilt und von jedem Gerät selbst geprüft. Neue Mitglieder erhalten
+ * alle Mitglieder verteilt und von jedem Gerät selbst geprüft. Gerade Entfernte erhalten nur eine kurze Meldung. Neue Mitglieder erhalten
  * zusätzlich die Kette der Zustände ab dem letzten vom Ersteller signierten und treten nur bei gültiger Kette bei (M7).
  */
 class GroupService(
@@ -51,6 +51,7 @@ class GroupService(
         if (!fromMe && store.isBlocked(sender)) return
         when (r.kind) {
             KIND_CONTROL -> onControl(r, fromMe, gid)
+            KIND_REMOVED -> if (!fromMe) onRemoved(r, sender, gid)
             // Von einem eigenen Gerät verlassen/gelöscht: auch hier entfernen (und nach Neuanmeldung nicht wiederherstellen).
             KIND_HIDE -> if (fromMe) wipe(gid)
             GiftWrap.KIND_CHAT, GiftWrap.KIND_FILE -> onMessage(r, sender, fromMe, gid)
@@ -75,6 +76,22 @@ class GroupService(
         // sind selbst signiert und jeder Schritt wird geprüft. Einladende leiten so die Kette anderer Admins weiter (M7).
         if (g.seq != 0 || g.gid != gid || n.gid != gid || n.creator != g.creator) return
         applyState(n, genesis, fromMe)
+    }
+
+    /**
+     * Meldung „du wurdest entfernt“ (N10): Entfernte erhalten nicht mehr den neuen Zustand mit der verbleibenden
+     * Mitgliederliste, sondern nur diese Meldung. Absender und Inhalt sind über das signierte Seal belegt. Angenommen
+     * wird sie nur von jemandem, der nach dem eigenen Stand Admin ist und einen entfernen darf (Admins entfernt nur
+     * der Ersteller), und nur für eine neuere Folgenummer.
+     */
+    private fun onRemoved(r: Event, sender: String, gid: String) {
+        val e = store.groups.value[gid] ?: return
+        if (e.removed) return
+        val seq = try { JSONObject(r.content).getInt("seq") } catch (ex: Exception) { return }
+        val st = e.state
+        val allowed = sender in st.admins && (sender == st.creator || me !in st.admins) && me != st.creator
+        if (!allowed || seq <= st.seq) return
+        store.putGroup(e.copy(removed = true))
     }
 
     private fun applyState(n: GroupState, genesis: Event, fromMe: Boolean) {
@@ -220,8 +237,13 @@ class GroupService(
         // Neue Mitglieder brauchen den Nachweis bis zum Ersteller (M7). Ist er unbekannt, kann nur der Ersteller einladen.
         if (newMembers.isNotEmpty() && chain.isEmpty()) throw IOException(ctx.getString(R.string.err_group_chain_unknown))
         commit(e, n)
-        // Bisherige Mitglieder – auch gerade entfernte, damit sie erfahren, dass sie nicht mehr dazugehören.
-        sendState(n, e.genesis, e.state.members)
+        // Gerade Entfernte erfahren nur, dass sie nicht mehr dazugehören – ohne die verbleibende Mitgliederliste (N10).
+        val removed = e.state.members - n.members - me
+        sendState(n, e.genesis, e.state.members - removed)
+        if (removed.isNotEmpty()) {
+            val notice = GiftWrap.rumor(me, KIND_REMOVED, listOf(listOf("g", gid)), JSONObject().put("seq", n.seq).toString())
+            publish(notice, removed.toList(), groupChatKey(gid), null)
+        }
         // Neue Mitglieder: die ganze Kette, jeder Zustand als eigene Nachricht (64-KiB-Grenze). Sie endet mit [n].
         if (newMembers.isNotEmpty()) chain.forEach { sendState(it, e.genesis, newMembers) }
     }
@@ -291,6 +313,8 @@ class GroupService(
         const val KIND_CONTROL = 25070
         /** Nur an die eigenen Geräte: Gruppe wurde verlassen bzw. lokal gelöscht. */
         const val KIND_HIDE = 25072
+        /** An gerade Entfernte: „du wurdest entfernt“ mit Folgenummer, ohne Mitgliederliste (N10). */
+        const val KIND_REMOVED = 25073
         const val MAX_PENDING_INVITES = 10
         private val HEX64 = Regex("^[0-9a-f]{64}$")
     }
