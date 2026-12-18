@@ -30,6 +30,8 @@
     <string name="call_connecting">Connecting…</string>
     <string name="calls">Calls</string>
     <string name="calls_after_accept">Calls are possible after you accept.</string>
+    <string name="stun_hint">STUN servers (stun:host:port, one per line)</string>
+    <string name="stun_text">STUN helps to set up a direct connection. Its operators (Google and Cloudflare by default) learn your IP address and the time of every call. Leave it empty to turn STUN off – calls then only work within the same network or via a TURN server.</string>
     <string name="calls_text">Calls are direct (P2P). Without a TURN server, the other person can see your IP address.</string>
     <string name="camera">Camera</string>
     <string name="cancel">Cancel</string>

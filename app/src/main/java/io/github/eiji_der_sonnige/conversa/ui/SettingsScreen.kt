@@ -64,6 +64,7 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
     val current by vm.settings.collectAsState()
     var relays by remember(current) { mutableStateOf(current.relays.joinToString("\n")) }
     var blossom by remember(current) { mutableStateOf(current.blossomServers.joinToString("\n")) }
+    var stun by remember(current) { mutableStateOf(current.stunServers.joinToString("\n")) }
     var turnUrl by remember(current) { mutableStateOf(current.turnUrl) }
     var turnUser by remember(current) { mutableStateOf(current.turnUser) }
     var turnPass by remember(current) { mutableStateOf(current.turnPass) }
@@ -159,6 +160,9 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
             Section(stringResource(R.string.calls)) {
                 Text(stringResource(R.string.calls_text),
                     style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(stun, { stun = it }, Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.stun_hint)) }, minLines = 2)
+                Text(stringResource(R.string.stun_text), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(turnUrl, { turnUrl = it.trim() }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.turn_server)) }, singleLine = true)
                 OutlinedTextField(turnUser, { turnUser = it }, Modifier.fillMaxWidth(),
@@ -175,6 +179,8 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
                         current.copy(
                             relays = relays.lines().map { it.trim() }.filter { it.startsWith("wss://") },
                             blossomServers = blossom.lines().map { it.trim() }.filter { it.startsWith("https://") },
+                            stunServers = stun.lines().map { it.trim() }
+                                .filter { it.startsWith("stun:") || it.startsWith("stuns:") },
                             turnUrl = turnUrl, turnUser = turnUser, turnPass = turnPass,
                             relayOnlyCalls = relayOnly, useTor = tor,
                         )

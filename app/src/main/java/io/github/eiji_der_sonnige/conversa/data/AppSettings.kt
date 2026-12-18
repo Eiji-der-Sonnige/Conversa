@@ -7,6 +7,11 @@ import org.json.JSONObject
 data class AppSettings(
     val relays: List<String> = DEFAULT_RELAYS,
     val blossomServers: List<String> = DEFAULT_BLOSSOM,
+    /**
+     * STUN-Server für Anrufe (N9). Erfahren bei jedem Anruf IP-Adresse und Zeitpunkt. Leer = kein STUN (dann nur
+     * direkte Verbindung im selben Netz bzw. über TURN).
+     */
+    val stunServers: List<String> = DEFAULT_STUN,
     val turnUrl: String = "",
     val turnUser: String = "",
     val turnPass: String = "",
@@ -27,6 +32,7 @@ data class AppSettings(
     fun toJson(): JSONObject = JSONObject()
         .put("relays", JSONArray(relays))
         .put("blossom", JSONArray(blossomServers))
+        .put("stun", JSONArray(stunServers))
         .put("turnUrl", turnUrl).put("turnUser", turnUser).put("turnPass", turnPass)
         .put("relayOnly", relayOnlyCalls).put("tor", useTor)
         .put("receipts", readReceipts).put("background", background)
@@ -49,6 +55,7 @@ data class AppSettings(
         )
         // Voreinstellung bis v1.2.0 – diese Server lehnen verschlüsselte Dateien ab (HTTP 415).
         private val OLD_DEFAULT_BLOSSOM = listOf("https://blossom.primal.net", "https://blossom.band")
+        val DEFAULT_STUN = listOf("stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478")
         const val FILE = "settings.json"
 
         fun load(ctx: Context): AppSettings {
@@ -57,6 +64,8 @@ data class AppSettings(
                 relays = o.optJSONArray("relays")?.strings()?.takeIf { it.isNotEmpty() } ?: DEFAULT_RELAYS,
                 blossomServers = o.optJSONArray("blossom")?.strings()
                     ?.takeIf { it.isNotEmpty() && it != OLD_DEFAULT_BLOSSOM } ?: DEFAULT_BLOSSOM,
+                // Fehlt der Eintrag (ältere Einstellungen): Voreinstellung. Leere Liste bleibt leer (= STUN aus).
+                stunServers = o.optJSONArray("stun")?.strings() ?: DEFAULT_STUN,
                 turnUrl = o.optString("turnUrl"),
                 turnUser = o.optString("turnUser"),
                 turnPass = o.optString("turnPass"),

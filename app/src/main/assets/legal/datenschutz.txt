@@ -34,7 +34,7 @@ b) Blossom-Medien-Server (voreingestellt: nostr.download, blossom.yakihonne.com,
 - verschlüsselte Dateien, deren Prüfsumme (SHA-256) und Größe. Uploads werden mit einem Einmal-Schlüssel signiert und nicht dem Nostr-Konto zugeordnet.
 - Empfangene Bilder und Videos werden von der Adresse geladen, die der Absender in der Nachricht angibt. Der dortige Server erhält dabei die IP-Adresse. Bei Nachrichtenanfragen unbekannter Absender geschieht das erst nach ausdrücklichem Tippen.
 
-c) STUN-Server für Anrufe (stun.l.google.com – Google LLC; stun.cloudflare.com – Cloudflare, Inc.)
+c) STUN-Server für Anrufe (voreingestellt: stun.l.google.com – Google LLC; stun.cloudflare.com – Cloudflare, Inc.; in den Einstellungen änder- und abschaltbar)
 - IP-Adresse und Port zur Ermittlung der öffentlichen Netzwerkadresse.
 
 d) Gesprächspartner

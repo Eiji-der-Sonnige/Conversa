@@ -31,6 +31,8 @@
     <string name="call_connecting">Verbinde…</string>
     <string name="calls">Anrufe</string>
     <string name="calls_after_accept">Anrufe sind erst nach dem Annehmen möglich.</string>
+    <string name="stun_hint">STUN-Server (stun:host:port, einer pro Zeile)</string>
+    <string name="stun_text">STUN hilft, eine direkte Verbindung aufzubauen. Die Betreiber (voreingestellt Google und Cloudflare) erfahren dabei deine IP-Adresse und den Zeitpunkt jedes Anrufs. Leer lassen schaltet STUN ab – Anrufe klappen dann nur im selben Netz oder über einen TURN-Server.</string>
     <string name="calls_text">Anrufe laufen direkt P2P. Ohne TURN-Server sieht der Gesprächspartner deine IP-Adresse.</string>
     <string name="camera">Kamera</string>
     <string name="cancel">Abbrechen</string>

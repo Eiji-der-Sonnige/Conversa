@@ -502,10 +502,11 @@ class Messenger(
     }
 
     private fun iceConfig(): CallManager.IceConfig {
-        val servers = mutableListOf(
-            PeerConnection.IceServer.builder(listOf("stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"))
-                .createIceServer()
-        )
+        val servers = mutableListOf<PeerConnection.IceServer>()
+        // STUN ist einstellbar und abschaltbar (N9): Die Betreiber erfahren bei jedem Anruf IP-Adresse und Zeitpunkt.
+        if (settings.stunServers.isNotEmpty()) {
+            servers.add(PeerConnection.IceServer.builder(settings.stunServers).createIceServer())
+        }
         if (settings.turnUrl.isNotBlank()) {
             servers.add(
                 PeerConnection.IceServer.builder(settings.turnUrl.trim())

@@ -36,7 +36,7 @@ b) Blossom media servers (preset: nostr.download, blossom.yakihonne.com, files.s
 - encrypted files, their checksum (SHA-256) and size. Uploads are signed with a one-time key and are not linked to the Nostr account.
 - Received images and videos are loaded from the address the sender specifies in the message. That server receives your IP address. For message requests from unknown senders, this only happens after you explicitly tap.
 
-c) STUN servers for calls (stun.l.google.com – Google LLC; stun.cloudflare.com – Cloudflare, Inc.)
+c) STUN servers for calls (preset: stun.l.google.com – Google LLC; stun.cloudflare.com – Cloudflare, Inc.; can be changed or turned off in the settings)
 - IP address and port to determine the public network address.
 
 d) Chat partners
