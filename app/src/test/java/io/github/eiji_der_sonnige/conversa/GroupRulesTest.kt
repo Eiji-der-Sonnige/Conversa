@@ -113,4 +113,85 @@ class GroupRulesTest {
         val n2 = parsed(GroupRules.next(adminKey, n1, name = "B"))
         assertFalse(GroupRules.validateTransition(s, n2))
     }
+
+    // ==================== M7: Beitritt nur mit geprüfter Kette ====================
+
+    private val otherKey = Secp256k1.generatePrivKey()
+    private val other = pub(otherKey)
+
+    /** g -> s1 (Ersteller ernennt Admin) -> s2 (Admin benennt um) -> s3 (Admin lädt outsider ein). */
+    private fun chainToOutsider(): List<GroupState> {
+        val g = parsed(GroupRules.genesis(creatorKey, creator, "Test", listOf(admin, member)))
+        val s1 = parsed(GroupRules.next(creatorKey, g, admins = setOf(creator, admin)))
+        val s2 = parsed(GroupRules.next(adminKey, s1, name = "Umbenannt"))
+        val s3 = parsed(GroupRules.next(adminKey, s2, members = s2.members + outsider))
+        return listOf(g, s1, s2, s3)
+    }
+
+    @Test
+    fun joinFollowsVerifiedChainFromCreator() {
+        val (g, s1, s2, s3) = chainToOutsider()
+        val path = GroupRules.verifiedPath(g, listOf(s3, s1, s2))!! // Reihenfolge egal
+        assertEquals(s3.id, path.last().id)
+        assertTrue(outsider in path.last().members)
+        // Aufbewahrt wird nur der Teil ab dem letzten Ersteller-Zustand (s1)
+        assertEquals(listOf(s1.id, s2.id, s3.id), GroupRules.trimChain(path).map { it.id })
+        // Fehlt ein Glied, reicht der geprüfte Pfad nicht bis zur Einladung
+        val partial = GroupRules.verifiedPath(g, listOf(s1, s3))!!
+        assertEquals(s1.id, partial.last().id)
+        assertFalse(outsider in partial.last().members)
+    }
+
+    @Test
+    fun formerMemberCannotForgeAdminRights() {
+        // Ein (ehemaliges) Mitglied ohne Admin-Rechte kennt die Gründung und fälscht eine Fassung mit sich als Admin.
+        val (g, s1) = chainToOutsider()
+        val forged = parsed(GroupRules.next(memberKey, s1, members = s1.members + outsider, admins = s1.admins + member))
+        val path = GroupRules.verifiedPath(g, listOf(s1, forged))!!
+        assertEquals(s1.id, path.last().id)
+        assertFalse(outsider in path.last().members)
+        // Auch ein „Anker“ eines Nicht-Erstellers zählt nicht
+        assertFalse(GroupRules.verifiedPath(g, listOf(forged))!!.last().members.contains(outsider))
+    }
+
+    @Test
+    fun laterCreatorStateIsAnchorWithoutEarlierHistory() {
+        val chain = chainToOutsider()
+        val s4 = parsed(GroupRules.next(creatorKey, chain.last(), name = "Anker"))
+        val s5 = parsed(GroupRules.next(adminKey, s4, members = s4.members + other))
+        // Nur Gründung, Anker und Einladung – die Vorgeschichte (s1..s3) fehlt
+        val path = GroupRules.verifiedPath(chain.first(), listOf(s5, s4))!!
+        assertEquals(s5.id, path.last().id)
+        assertEquals(listOf(s4.id, s5.id), GroupRules.trimChain(path).map { it.id })
+    }
+
+    @Test
+    fun overlongChainIsNotKept() {
+        var s = chainToOutsider()[1] // s1, vom Ersteller
+        val path = mutableListOf(s)
+        repeat(GroupRules.MAX_CHAIN) { i ->
+            s = parsed(GroupRules.next(adminKey, s, name = "N$i"))
+            path += s
+        }
+        assertEquals(GroupRules.MAX_CHAIN + 1, path.size)
+        assertTrue(GroupRules.trimChain(path).isEmpty())
+        assertEquals(GroupRules.MAX_CHAIN, GroupRules.trimChain(path.drop(1).let { listOf(path.first()) + it.dropLast(1) }).size)
+    }
+
+    @Test
+    fun storedChainIsRecheckedOnLoad() {
+        val (g, s1, s2, s3) = chainToOutsider()
+        val entry = io.github.eiji_der_sonnige.conversa.data.GroupEntry(
+            s3, g.event, s2, accepted = true, removed = false, chain = listOf(s1, s2, s3))
+        val loaded = io.github.eiji_der_sonnige.conversa.data.GroupEntry.fromJson(entry.toJson())!!
+        assertEquals(listOf(s1.id, s2.id, s3.id), loaded.chain.map { it.id })
+        // Lücke in der gespeicherten Kette: verworfen (s3 stammt nicht vom Ersteller -> kein eigener Nachweis)
+        val broken = entry.copy(chain = listOf(s1, s3))
+        assertTrue(io.github.eiji_der_sonnige.conversa.data.GroupEntry.fromJson(broken.toJson())!!.chain.isEmpty())
+        // Alte Einträge ohne Kette: nur ein Ersteller-Zustand ist sein eigener Nachweis
+        val old = entry.toJson().apply { remove("chain") }
+        assertTrue(io.github.eiji_der_sonnige.conversa.data.GroupEntry.fromJson(old)!!.chain.isEmpty())
+        val oldCreator = io.github.eiji_der_sonnige.conversa.data.GroupEntry(s1, g.event, null, true, false).toJson().apply { remove("chain") }
+        assertEquals(listOf(s1.id), io.github.eiji_der_sonnige.conversa.data.GroupEntry.fromJson(oldCreator)!!.chain.map { it.id })
+    }
 }

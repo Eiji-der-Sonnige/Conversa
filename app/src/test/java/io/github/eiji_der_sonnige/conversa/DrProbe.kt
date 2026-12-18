@@ -31,6 +31,10 @@ import java.util.concurrent.TimeUnit
  *  - sendlegacy: sendet -Pdr.text per NIP-44 (wie eine App ohne Forward Secrecy)
  *  - recv: holt Gift Wraps an B, entschlüsselt sie (Legacy bzw. mit der gespeicherten Session) und gibt sie aus
  *  - bundle: zeigt, ob A ein Bundle veröffentlicht hat
+ *  - grpok / grpfwd / grpforge / grpold: Gruppeneinladungen an A (M7): gültige Kette (vom jeweiligen Signierer bzw.
+ *    vom Einladenden weitergeleitet), Fälschung eines Nicht-Admins, Einladung ohne Kette wie von App-Version 1.4.x.
+ *    Erwartet: „M7-ok“ und „M7-fwd“ erscheinen in der App, die anderen nicht.
+ *  - grpcheck: liest an C gesendete Gruppenzustände und prüft die mitgeschickte Kette (A als einladender Admin)
  * Der Ratchet-State von B liegt in app/build/dr-probe/.
  */
 class DrProbe {
@@ -51,8 +55,112 @@ class DrProbe {
             "sendlegacy" -> sendLegacy(peerHex(), System.getProperty("dr.text").orEmpty().ifEmpty { "probe" })
             "bundle" -> println("PROBE Bundle: " + (fetchBundleEvent(peerHex())?.let { if (it.content.isBlank()) "zurückgezogen" else "vorhanden" } ?: "keins"))
             "recv" -> recv(peerHex())
+            "grpok", "grpforge", "grpold", "grpfwd" -> groupInvite(phase, peerHex())
+            "grpcheck" -> groupCheck()
+            "grpadmin" -> groupMakeAdmin(peerHex())
             else -> error("Unbekannte Phase $phase")
         }
+    }
+
+    // ------------------------------------------------------------------ Gruppen (M7)
+
+    private fun key(name: String) = sha256("conversa-dr-probe-$name".toByteArray())
+    private fun pubOf(k: ByteArray) = Secp256k1.pubKeyXOnly(k).toHex()
+    private val dPriv = key("d")
+    private val mPriv = key("m")
+    private val cPriv = key("c")
+    private val groupFile = File(dir, "group.json")
+
+    /** Gruppenzustand als Rumor (Kind 25070), vom Signierer des Zustands selbst verschickt (wie die App). */
+    private fun sendControl(signer: ByteArray, state: Event, genesis: Event, to: String, gid: String) {
+        val content = JSONObject().put("state", state.toJson()).put("genesis", genesis.toJson())
+        val rumor = GiftWrap.rumor(pubOf(signer), 25070, listOf(listOf("g", gid)), content.toString())
+        publish(GiftWrap.wrap(rumor, signer, to))
+    }
+
+    private fun groupInvite(phase: String, a: String) {
+        val rules = io.github.eiji_der_sonnige.conversa.core.GroupRules
+        val b = pubOf(bPriv); val d = pubOf(dPriv); val m = pubOf(mPriv)
+        when (phase) {
+            "grpok" -> {
+                // B gründet mit D, ernennt D zum Admin (Anker), D lädt A ein und schickt die Kette.
+                val gEv = rules.genesis(bPriv, b, "M7-ok", listOf(d))
+                val g = rules.parse(gEv)!!
+                val s1Ev = rules.next(bPriv, g, admins = setOf(b, d))
+                val s1 = rules.parse(s1Ev)!!
+                val s2Ev = rules.next(dPriv, s1, members = s1.members + a)
+                sendControl(bPriv, s1Ev, gEv, a, g.gid)
+                sendControl(dPriv, s2Ev, gEv, a, g.gid)
+                groupFile.writeText(JSONObject().put("gid", g.gid).put("genesis", gEv.toJson())
+                    .put("states", JSONArray().put(s1Ev.toJson()).put(s2Ev.toJson())).toString())
+                println("PROBE M7-ok gesendet (Kette s1 von B, s2 von D), gid=${g.gid}")
+            }
+            "grpfwd" -> {
+                // Wie die App: Der Einladende (D) leitet die ganze Kette weiter, auch den von B signierten Anker.
+                val gEv = rules.genesis(bPriv, b, "M7-fwd", listOf(d))
+                val g = rules.parse(gEv)!!
+                val s1Ev = rules.next(bPriv, g, admins = setOf(b, d))
+                val s2Ev = rules.next(dPriv, rules.parse(s1Ev)!!, members = rules.parse(s1Ev)!!.members + a)
+                sendControl(dPriv, s1Ev, gEv, a, g.gid)
+                sendControl(dPriv, s2Ev, gEv, a, g.gid)
+                println("PROBE M7-fwd gesendet (D leitet s1 von B weiter), gid=${g.gid}")
+            }
+            "grpforge" -> {
+                // M ist einfaches Mitglied und fälscht einen Zustand mit sich als Admin.
+                val gEv = rules.genesis(bPriv, b, "M7-forged", listOf(m))
+                val g = rules.parse(gEv)!!
+                val forged = rules.next(mPriv, g, members = g.members + a, admins = g.admins + m)
+                sendControl(mPriv, forged, gEv, a, g.gid)
+                println("PROBE M7-forged gesendet (Fälschung durch Nicht-Admin), gid=${g.gid}")
+            }
+            "grpold" -> {
+                // Gültige Einladung, aber wie App 1.4.x nur der letzte Zustand ohne Kette.
+                val gEv = rules.genesis(bPriv, b, "M7-old", listOf(d))
+                val g = rules.parse(gEv)!!
+                val s1 = rules.parse(rules.next(bPriv, g, admins = setOf(b, d)))!!
+                val s2Ev = rules.next(dPriv, s1, members = s1.members + a)
+                sendControl(dPriv, s2Ev, gEv, a, g.gid)
+                println("PROBE M7-old gesendet (nur letzter Zustand), gid=${g.gid}")
+            }
+        }
+    }
+
+    /** Gründer B ernennt A in „M7-ok“ zum Admin (Zustand s3), damit A selbst einladen kann. */
+    private fun groupMakeAdmin(a: String) {
+        val rules = io.github.eiji_der_sonnige.conversa.core.GroupRules
+        val o = JSONObject(groupFile.readText())
+        val gEv = Event.fromJson(o.getJSONObject("genesis"))
+        val states = o.getJSONArray("states")
+        val last = rules.parse(Event.fromJson(states.getJSONObject(states.length() - 1)))!!
+        val s3Ev = rules.next(bPriv, last, admins = last.admins + a)
+        sendControl(bPriv, s3Ev, gEv, a, last.gid)
+        groupFile.writeText(o.put("states", states.put(s3Ev.toJson())).toString())
+        println("PROBE A ist jetzt Admin in M7-ok (s3 von B)")
+    }
+
+    /** Was hat A (als Admin) beim Einladen von C mitgeschickt, und lässt sich die Kette prüfen? */
+    private fun groupCheck() {
+        val rules = io.github.eiji_der_sonnige.conversa.core.GroupRules
+        val c = pubOf(cPriv)
+        println("PROBE C npub=${Npub.encode(c)}")
+        val wraps = query(JSONObject().put("kinds", JSONArray().put(GiftWrap.KIND_WRAP))
+            .put("#p", JSONArray().put(c)).put("since", Event.now() - 3 * 24 * 3600))
+        val byGid = HashMap<String, Pair<io.github.eiji_der_sonnige.conversa.core.GroupState, MutableList<io.github.eiji_der_sonnige.conversa.core.GroupState>>>()
+        for (w in wraps) {
+            val seal = GiftWrap.openSeal(w, cPriv) ?: continue
+            val rumor = GiftWrap.openLegacy(seal, cPriv) ?: continue
+            if (rumor.kind != 25070) continue
+            val o = JSONObject(rumor.content)
+            val st = rules.parse(Event.fromJson(o.getJSONObject("state"))) ?: continue
+            val g = rules.parse(Event.fromJson(o.getJSONObject("genesis"))) ?: continue
+            byGid.getOrPut(g.gid) { g to mutableListOf() }.second += st
+        }
+        for ((gid, v) in byGid) {
+            val path = rules.verifiedPath(v.first, v.second)!!
+            println("PROBE Gruppe ${v.first.name} gid=${gid.take(8)}: ${v.second.size} Zustände, Pfad seq=${path.map { it.seq }}, " +
+                "Anker vom Ersteller=${path.first().signer == path.first().creator}, C Mitglied=${c in path.last().members}")
+        }
+        if (byGid.isEmpty()) println("PROBE keine Gruppenzustände an C")
     }
 
     private fun peerHex(): String {

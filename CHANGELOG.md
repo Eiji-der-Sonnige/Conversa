@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an Conversa. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
-Forward Secrecy (H2) als Opt-in.
+Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7).
 
 ### Sicherheit
 - **H2: Forward Secrecy (Double Ratchet, X3DH)** – neue Option „Forward Secrecy (nur ein Gerät)“, standardmäßig aus.
@@ -16,6 +16,11 @@ Forward Secrecy (H2) als Opt-in.
 - Entschlüsselung ist transaktional: Manipulierte Nachrichten können eine Session nicht beschädigen.
 - Gleichzeitig begonnene Sessions werden eindeutig aufgelöst; verliert ein Gerät seine Session (z. B. Neuinstallation),
   wird automatisch eine neue begonnen.
+- **M7: Gruppenbeitritt nur mit geprüfter Kette.** Wer einlädt, schickt die signierten Gruppenzustände ab dem letzten
+  vom Gründer signierten mit; der Eingeladene prüft jeden Schritt nach den Gruppenregeln. Ein ehemaliges Mitglied
+  ohne Admin-Rechte kann niemandem mehr eine gefälschte Fassung der Gruppe vorspielen. Einladungen ohne Nachweis
+  (App-Version 1.4.x) werden **nicht mehr angenommen**. In Gruppen von vor diesem Update kann zunächst nur der
+  Gründer einladen, bis er die Gruppe einmal ändert. Nach dem Entfernen ist eine erneute Einladung jetzt möglich.
 
 ### Verbessert
 - Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim
@@ -35,6 +40,9 @@ Forward Secrecy (H2) als Opt-in.
 - Erste Nachricht der Gegenstelle (X3DH) kommt als Nachrichtenanfrage an; Antworten in beide Richtungen per Ratchet,
   Lesebestätigung per Ratchet
 - Ausschalten: Steuernachricht „off“ per Ratchet, danach wieder NIP-44
+- M7: Einladung mit gültiger Kette (auch vom Einladenden weitergeleitet) erscheint; Fälschung durch ein Mitglied
+  ohne Admin-Rechte und Einladung ohne Kette (wie 1.4.x) erscheinen nicht; App als Admin schickt die Kette ab dem
+  Gründer-Anker mit, die Gegenstelle kann sie prüfen
 
 ## [1.4.1] – 2026-11-29 (Build 10)
 Sicherheitsupdate: zufällige Zeitstempel für Lesebestätigungen/Anrufsignale, Medien-Laden über eigene Blossom-Server,

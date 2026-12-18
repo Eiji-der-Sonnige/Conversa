@@ -83,6 +83,7 @@
     <string name="err_group_inactive">This group is not active (anymore).</string>
     <string name="err_group_name">Please enter a group name</string>
     <string name="err_group_not_allowed">This group change is not allowed.</string>
+    <string name="err_group_chain_unknown">Right now only the creator can invite to this group: proof of earlier changes is missing (e.g. for groups from before version 1.5). As soon as the creator changes the group once (for example renames it), admins can invite again.</string>
     <string name="err_invalid_code">Invalid code</string>
     <string name="err_invalid_id">Invalid contact ID (npub1… expected)</string>
     <string name="err_invalid_ids">Invalid user ID: %1$s</string>
@@ -147,7 +148,7 @@
     <string name="group_role_creator">You are the creator and an admin of this group.</string>
     <string name="group_role_member">You are a member of this group.</string>
     <string name="group_role_removed">You are no longer a member of this group.</string>
-    <string name="group_security_info">🔒 Every message is end-to-end encrypted individually for each current member (NIP-17/NIP-44). Relays see no group and no member list. Changes to members and rights are signed by an admin and checked by every device. Limits: new members trust the inviting admin’s member list when joining; the sender sets the time of a message; deleted content cannot be guaranteed to be removed from all devices and relays.</string>
+    <string name="group_security_info">🔒 Every message is end-to-end encrypted individually for each current member (NIP-17/NIP-44). Relays see no group and no member list. Changes to members and rights are signed by an admin and checked by every device. New members check the signed chain of changes back to the creator when joining. Limits: a former admin could show newcomers a diverging version from the time they were admin; the sender sets the time of a message; deleted content cannot be guaranteed to be removed from all devices and relays.</string>
     <string name="hang_up">Hang up</string>
     <string name="hint_clock_off"> – your device clock is off by %1$d s (compensated)</string>
     <string name="hint_no_net_time"> – network time not available yet, please wait a moment and try again</string>

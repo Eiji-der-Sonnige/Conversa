@@ -27,6 +27,11 @@ data class GroupEntry(
     val removed: Boolean,
     /** Ehemalige Mitglieder -> Zeitpunkt ihres Austritts (ältere Nachrichten von ihnen bleiben gültig). */
     val left: Map<String, Long> = emptyMap(),
+    /**
+     * Nachweis für Einladungen (M7): geprüfte Zustände ab dem letzten vom Ersteller signierten bis [state].
+     * Leer, wenn unbekannt (z. B. Gruppen von vor 1.5) – dann können nur Ersteller-Änderungen einladen.
+     */
+    val chain: List<GroupState> = defaultChain(state),
 ) {
     val gid get() = state.gid
     fun toJson(): JSONObject = JSONObject()
@@ -34,14 +39,25 @@ data class GroupEntry(
         .apply { prev?.let { put("prev", it.event.toJson()) } }
         .put("ok", accepted).put("removed", removed)
         .put("left", JSONObject(left as Map<*, *>))
+        .put("chain", JSONArray().apply { chain.forEach { put(it.event.toJson()) } })
 
     companion object {
+        /** Ohne gespeicherte Kette ist nur ein vom Ersteller signierter Zustand ein eigener Nachweis. */
+        fun defaultChain(state: GroupState): List<GroupState> =
+            if (state.signer == state.creator) listOf(state) else emptyList()
+
         fun fromJson(o: JSONObject): GroupEntry? {
             val genesis = Event.fromJson(o.getJSONObject("genesis"))
             val state = GroupRules.parse(Event.fromJson(o.getJSONObject("state"))) ?: return null
             val prev = o.optJSONObject("prev")?.let { GroupRules.parse(Event.fromJson(it)) }
             val left = o.optJSONObject("left")?.let { l -> l.keys().asSequence().associateWith { l.getLong(it) } } ?: emptyMap()
-            return GroupEntry(state, genesis, prev, o.optBoolean("ok"), o.optBoolean("removed"), left)
+            // Gespeicherte Kette nur übernehmen, wenn sie sich erneut prüfen lässt und bei [state] endet.
+            val stored = o.optJSONArray("chain")?.let { a -> (0 until a.length()).mapNotNull { GroupRules.parse(Event.fromJson(a.getJSONObject(it))) } }
+            val chain = stored?.takeIf { c ->
+                c.isNotEmpty() && c.last().id == state.id && c.first().signer == c.first().creator &&
+                    c.zipWithNext().all { (p, n) -> GroupRules.validateTransition(p, n) }
+            } ?: defaultChain(state)
+            return GroupEntry(state, genesis, prev, o.optBoolean("ok"), o.optBoolean("removed"), left, chain)
         }
     }
 }

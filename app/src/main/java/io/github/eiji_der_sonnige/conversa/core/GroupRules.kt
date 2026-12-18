@@ -125,4 +125,49 @@ object GroupRules {
         if (removedAdmins.isNotEmpty() && s != p.creator) return false
         return true
     }
+
+    /**
+     * Beitritt ohne gemeinsame Vorgeschichte (Sicherheitsfund M7): Aus [candidates] wird der längste geprüfte Pfad
+     * gebildet, der bei einem vom Ersteller signierten Zustand (Gründung oder später) beginnt und dessen jeder Schritt
+     * [validateTransition] erfüllt. Ein vom Ersteller signierter Zustand ist so vertrauenswürdig wie die Gründung:
+     * Der Ersteller ist durch die Gruppen-ID an die Gruppe gebunden und immer Admin. Ein ehemaliges Mitglied ohne
+     * Admin-Rechte kann damit keine gefälschte Fassung mehr vorspielen.
+     *
+     * Bei mehreren gültigen Nachfolgern gilt wie überall der mit der kleineren ID. Liefert den Pfad (Anker zuerst,
+     * am weitesten fortgeschrittener Zustand zuletzt) oder null, wenn [genesis] keine gültige Gründung ist.
+     */
+    fun verifiedPath(genesis: GroupState, candidates: Collection<GroupState>): List<GroupState>? {
+        if (genesis.seq != 0 || genesis.signer != genesis.creator) return null
+        val all = (candidates + genesis)
+            .filter { it.gid == genesis.gid && it.creator == genesis.creator }
+            .distinctBy { it.id }
+        val successors = all.groupBy { it.prev }
+        var best: List<GroupState>? = null
+        for (anchor in all.filter { it.signer == genesis.creator }) {
+            val path = mutableListOf(anchor)
+            // Endet sicher: Jeder Schritt erhöht die Folgenummer, die Kandidaten sind endlich.
+            while (!path.last().deleted) {
+                val cur = path.last()
+                path += successors[cur.id].orEmpty()
+                    .filter { it.seq == cur.seq + 1 && validateTransition(cur, it) }
+                    .minByOrNull { it.id } ?: break
+            }
+            if (best == null || path.last().seq > best.last().seq) best = path
+        }
+        return best
+    }
+
+    /**
+     * Was ein Mitglied für spätere Einladungen aufbewahrt: der Pfad ab dem letzten vom Ersteller signierten Zustand.
+     * Leer, wenn er länger als [MAX_CHAIN] wäre – dann können nur noch Ersteller-Änderungen einen neuen Anker setzen.
+     */
+    fun trimChain(path: List<GroupState>): List<GroupState> {
+        val from = path.indexOfLast { it.signer == it.creator }
+        if (from < 0) return emptyList()
+        val chain = path.subList(from, path.size)
+        return if (chain.size <= MAX_CHAIN) chain.toList() else emptyList()
+    }
+
+    /** Höchstzahl an Zuständen, die bei einer Einladung als Nachweis mitgeschickt werden. */
+    const val MAX_CHAIN = 60
 }

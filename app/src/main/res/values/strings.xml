@@ -84,6 +84,7 @@
     <string name="err_group_inactive">Diese Gruppe ist nicht (mehr) aktiv.</string>
     <string name="err_group_name">Bitte einen Gruppennamen eingeben</string>
     <string name="err_group_not_allowed">Diese Gruppenänderung ist nicht erlaubt.</string>
+    <string name="err_group_chain_unknown">In dieser Gruppe kann gerade nur der Gründer einladen: Der Nachweis über frühere Änderungen fehlt (z. B. bei Gruppen von vor Version 1.5). Sobald der Gründer die Gruppe einmal ändert (etwa umbenennt), können Admins wieder einladen.</string>
     <string name="err_invalid_code">Code ungültig</string>
     <string name="err_invalid_id">Ungültige Kontakt-ID (npub1… erwartet)</string>
     <string name="err_invalid_ids">Ungültige Nutzer-ID: %1$s</string>
@@ -148,7 +149,7 @@
     <string name="group_role_creator">Du bist Ersteller und Admin dieser Gruppe.</string>
     <string name="group_role_member">Du bist Mitglied dieser Gruppe.</string>
     <string name="group_role_removed">Du bist nicht mehr Mitglied dieser Gruppe.</string>
-    <string name="group_security_info">🔒 Jede Nachricht wird einzeln für jedes aktuelle Mitglied Ende-zu-Ende-verschlüsselt (NIP-17/NIP-44). Relays sehen keine Gruppe und keine Mitgliederliste. Änderungen an Mitgliedern und Rechten sind von einem Admin signiert und werden von jedem Gerät geprüft. Grenzen: Neue Mitglieder vertrauen beim Beitritt der Mitgliederliste des einladenden Admins; den Zeitpunkt einer Nachricht legt der Absender fest; gelöschte Inhalte lassen sich nicht auf allen Geräten und Relays garantiert entfernen.</string>
+    <string name="group_security_info">🔒 Jede Nachricht wird einzeln für jedes aktuelle Mitglied Ende-zu-Ende-verschlüsselt (NIP-17/NIP-44). Relays sehen keine Gruppe und keine Mitgliederliste. Änderungen an Mitgliedern und Rechten sind von einem Admin signiert und werden von jedem Gerät geprüft. Neue Mitglieder prüfen beim Beitritt die signierte Kette der Änderungen bis zum Gründer. Grenzen: Ein ehemaliger Admin könnte Neuen eine abweichende Fassung ab seiner Admin-Zeit zeigen; den Zeitpunkt einer Nachricht legt der Absender fest; gelöschte Inhalte lassen sich nicht auf allen Geräten und Relays garantiert entfernen.</string>
     <string name="hang_up">Auflegen</string>
     <string name="hint_clock_off"> – deine Geräteuhr weicht um %1$d s ab (wird ausgeglichen)</string>
     <string name="hint_no_net_time"> – noch keine Netzwerkzeit verfügbar, bitte kurz warten und erneut versuchen</string>

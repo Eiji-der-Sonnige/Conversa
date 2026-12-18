@@ -20,7 +20,8 @@ import java.io.IOException
  * Relays sehen wie bei 1:1-Chats nur einzelne Empfänger-Schlüssel, aber keine Gruppe und keine Mitgliederliste.
  *
  * Mitglieder und Rechte stehen in signierten Zuständen ([GroupRules]); sie werden ebenfalls verschlüsselt an
- * alle (auch die gerade entfernten) Mitglieder verteilt und von jedem Gerät selbst geprüft.
+ * alle (auch die gerade entfernten) Mitglieder verteilt und von jedem Gerät selbst geprüft. Neue Mitglieder erhalten
+ * zusätzlich die Kette der Zustände ab dem letzten vom Ersteller signierten und treten nur bei gültiger Kette bei (M7).
  */
 class GroupService(
     private val ctx: Context,
@@ -49,7 +50,7 @@ class GroupService(
         if (!HEX64.matches(gid)) return
         if (!fromMe && store.isBlocked(sender)) return
         when (r.kind) {
-            KIND_CONTROL -> onControl(r, sender, fromMe, gid)
+            KIND_CONTROL -> onControl(r, fromMe, gid)
             // Von einem eigenen Gerät verlassen/gelöscht: auch hier entfernen (und nach Neuanmeldung nicht wiederherstellen).
             KIND_HIDE -> if (fromMe) wipe(gid)
             GiftWrap.KIND_CHAT, GiftWrap.KIND_FILE -> onMessage(r, sender, fromMe, gid)
@@ -60,7 +61,7 @@ class GroupService(
         }
     }
 
-    private fun onControl(r: Event, sender: String, fromMe: Boolean, gid: String) {
+    private fun onControl(r: Event, fromMe: Boolean, gid: String) {
         val (n, genesis) = try {
             val o = JSONObject(r.content)
             val stateEv = Event.fromJson(o.getJSONObject("state"))
@@ -70,8 +71,9 @@ class GroupService(
             return
         }
         val g = GroupRules.parse(genesis) ?: return
-        // Gründung beweist den Ersteller; der Zustand muss zur Gruppe gehören und vom Absender selbst signiert sein.
-        if (g.seq != 0 || g.gid != gid || n.gid != gid || n.creator != g.creator || n.signer != sender) return
+        // Gründung beweist den Ersteller; der Zustand muss zur Gruppe gehören. Wer ihn zustellt, ist gleich: Zustände
+        // sind selbst signiert und jeder Schritt wird geprüft. Einladende leiten so die Kette anderer Admins weiter (M7).
+        if (g.seq != 0 || g.gid != gid || n.gid != gid || n.creator != g.creator) return
         applyState(n, genesis, fromMe)
     }
 
@@ -79,18 +81,8 @@ class GroupService(
         val gid = n.gid
         if (store.isGroupDeleted(gid)) return
         val e = store.groups.value[gid]
-        if (e == null) {
-            // Neue Gruppe bzw. Einladung. Ohne die frühere Kette prüfbar: Signatur, Bindung an den Ersteller und dass
-            // der Absender laut Zustand Admin ist (Vertrauen beim Beitritt). Alles Weitere prüft validateTransition.
-            if (n.deleted || me !in n.members || n.signer !in n.admins) {
-                buffer(gid, n, genesis)
-                return
-            }
-            if (!fromMe && n.signer != me && store.pendingInviteCount() >= MAX_PENDING_INVITES) return
-            val accepted = fromMe || n.signer == me || gid in acceptedElsewhere
-            store.putGroup(GroupEntry(n, genesis, null, accepted, removed = false))
-            drainPending(gid)
-            early.remove(gid)?.forEach { (r, s, mine) -> onMessage(r, s, mine, gid) }
+        if (e == null || e.removed) {
+            join(e, n, genesis, fromMe)
             return
         }
         val cur = e.state
@@ -100,12 +92,42 @@ class GroupService(
             n.seq == cur.seq + 1 && n.prev == cur.id && GroupRules.validateTransition(cur, n) -> commit(e, n)
             // Zwei Admins haben gleichzeitig etwas geändert: Alle Geräte einigen sich auf den Zustand mit der kleineren ID.
             prev != null && n.seq == cur.seq && n.prev == cur.prev && n.id < cur.id &&
-                GroupRules.validateTransition(prev, n) -> commit(e.copy(state = prev, prev = null), n)
+                GroupRules.validateTransition(prev, n) -> {
+                val prevChain = if (e.chain.lastOrNull()?.id == cur.id) e.chain.dropLast(1) else emptyList()
+                commit(e.copy(state = prev, prev = null, chain = prevChain), n)
+            }
             n.seq > cur.seq + 1 -> buffer(gid, n, genesis)
             else -> return
         }
         drainPending(gid)
     }
+
+    /**
+     * Neue Gruppe, Einladung oder erneute Einladung nach dem Entfernen (Sicherheitsfund M7). Übernommen wird nur ein
+     * Zustand, der sich über eine geprüfte Kette auf den Ersteller zurückführen lässt und in dem man Mitglied ist.
+     * Der Einladende schickt die Kette Zustand für Zustand; bis sie vollständig ist, wartet alles im Puffer.
+     * Einladungen ohne Nachweis (ältere App-Versionen) werden damit nicht angenommen.
+     */
+    private fun join(e: GroupEntry?, n: GroupState, genesis: Event, fromMe: Boolean) {
+        val gid = n.gid
+        val g = GroupRules.parse(genesis) ?: return
+        buffer(gid, n, genesis)
+        val path = GroupRules.verifiedPath(g, pendingStates[gid].orEmpty().map { it.first }) ?: return
+        val head = path.last()
+        if (head.deleted || me !in head.members) return
+        // Nach dem Entfernen nur ein neuerer Zustand: Von Relays erneut gelieferte alte Zustände holen niemanden zurück.
+        if (e != null && head.seq <= e.state.seq) return
+        if (e == null && !fromMe && head.signer != me && store.pendingInviteCount() >= MAX_PENDING_INVITES) return
+        val accepted = fromMe || head.signer == me || gid in acceptedElsewhere
+        store.putGroup(GroupEntry(head, genesis, null, accepted, removed = false, left = e?.left.orEmpty(),
+            chain = GroupRules.trimChain(path)))
+        drainPending(gid)
+        if (e == null) early.remove(gid)?.forEach { (r, s, mine) -> onMessage(r, s, mine, gid) }
+    }
+
+    /** Nachweiskette nach dem Übergang zu [n] (leer, wenn die bisherige unbekannt ist und [n] nicht vom Ersteller stammt). */
+    private fun chainAfter(e: GroupEntry, n: GroupState): List<GroupState> =
+        GroupRules.trimChain(if (e.chain.lastOrNull()?.id == e.state.id) e.chain + n else listOf(n))
 
     private fun commit(e: GroupEntry, n: GroupState) {
         if (n.deleted) {
@@ -115,7 +137,7 @@ class GroupService(
         val left = e.left.toMutableMap()
         (e.state.members - n.members).forEach { left[it] = n.createdAt }
         n.members.forEach { left.remove(it) }
-        store.putGroup(e.copy(state = n, prev = e.state, removed = me !in n.members, left = left))
+        store.putGroup(e.copy(state = n, prev = e.state, removed = me !in n.members, left = left, chain = chainAfter(e, n)))
     }
 
     private fun buffer(gid: String, n: GroupState, genesis: Event) {
@@ -193,9 +215,15 @@ class GroupService(
         if (n == null || !GroupRules.validateTransition(e.state, n)) {
             throw IOException(ctx.getString(R.string.err_group_not_allowed))
         }
+        val newMembers = n.members - e.state.members
+        val chain = chainAfter(e, n)
+        // Neue Mitglieder brauchen den Nachweis bis zum Ersteller (M7). Ist er unbekannt, kann nur der Ersteller einladen.
+        if (newMembers.isNotEmpty() && chain.isEmpty()) throw IOException(ctx.getString(R.string.err_group_chain_unknown))
         commit(e, n)
-        // Auch Entfernte erhalten den neuen Zustand – so erfahren sie, dass sie nicht mehr dazugehören.
-        sendState(n, e.genesis, e.state.members + n.members)
+        // Bisherige Mitglieder – auch gerade entfernte, damit sie erfahren, dass sie nicht mehr dazugehören.
+        sendState(n, e.genesis, e.state.members)
+        // Neue Mitglieder: die ganze Kette, jeder Zustand als eigene Nachricht (64-KiB-Grenze). Sie endet mit [n].
+        if (newMembers.isNotEmpty()) chain.forEach { sendState(it, e.genesis, newMembers) }
     }
 
     private fun state(gid: String) = store.groups.value[gid]?.state ?: throw IOException(ctx.getString(R.string.err_group_inactive))
