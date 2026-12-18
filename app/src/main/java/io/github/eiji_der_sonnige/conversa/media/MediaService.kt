@@ -37,7 +37,8 @@ class MediaService(
     class Encrypted(val data: ByteArray, val key: ByteArray, val nonce: ByteArray)
 
     private val cacheDir get() = File(ctx.cacheDir, "media_enc").apply { mkdirs() }
-    private val tmpDir get() = File(ctx.cacheDir, "media_tmp").apply { mkdirs() }
+    /** Nur noch für Reste älterer Versionen: Videos und Sprachnachrichten wurden früher entschlüsselt hier abgelegt. */
+    private val tmpDir get() = File(ctx.cacheDir, "media_tmp")
 
     fun encrypt(plain: ByteArray): Encrypted {
         val key = randomBytes(32)
@@ -136,23 +137,10 @@ class MediaService(
         decrypt(enc, media.keyHex.hexToBytes(), media.nonceHex.hexToBytes())
     }
 
-    /** Für Video/Audio: entschlüsselte Datei im privaten App-Cache (wird beim Start geleert). */
-    suspend fun loadToTempFile(media: Media): File {
-        val bytes = load(media)
-        val ext = when {
-            media.mime.startsWith("audio/") -> ".m4a"
-            else -> ".mp4"
-        }
-        return withContext(Dispatchers.IO) {
-            File(tmpDir, media.sha256.take(16) + ext).apply { writeBytes(bytes) }
-        }
-    }
-
     /** Nach dem Löschen einer Nachricht: verschlüsselte und entschlüsselte Kopie auf dem Gerät entfernen. */
     fun deleteCached(media: Media) {
         if (!media.isWellFormed()) return
         File(cacheDir, media.sha256).delete()
-        tmpDir.listFiles()?.filter { it.name.startsWith(media.sha256.take(16)) }?.forEach { it.delete() }
     }
 
     fun clearTemp() {

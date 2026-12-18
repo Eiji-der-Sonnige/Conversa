@@ -331,10 +331,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { m.resend(msg) }
     }
 
-    fun sendVoice(peer: String, file: java.io.File, durationMs: Long) {
+    fun sendVoice(peer: String, audio: ByteArray, durationMs: Long) {
         val m = _messenger.value ?: return
         viewModelScope.launch {
-            try { m.sendVoice(peer, file, durationMs) } catch (e: Exception) { _error.value = ctx.getString(R.string.err_voice, e.message ?: "") }
+            try { m.sendVoice(peer, audio, durationMs) } catch (e: Exception) { _error.value = ctx.getString(R.string.err_voice, e.message ?: "") }
         }
     }
 

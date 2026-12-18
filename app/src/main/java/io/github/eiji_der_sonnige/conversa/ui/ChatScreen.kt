@@ -12,7 +12,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.widget.MediaController
-import android.widget.VideoView
+import android.media.MediaPlayer
+import android.view.Gravity
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.widget.FrameLayout
+import io.github.eiji_der_sonnige.conversa.media.ByteArrayMediaSource
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -109,7 +114,6 @@ import io.github.eiji_der_sonnige.conversa.media.VoiceRecorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -660,31 +664,99 @@ private fun EncryptedImage(m: Messenger, msg: ChatMessage, trusted: Boolean, aut
 @Composable
 private fun VideoDialog(m: Messenger, msg: ChatMessage, onDismiss: () -> Unit) {
     val media = msg.media ?: return
-    var file by remember { mutableStateOf<File?>(null) }
+    var video by remember { mutableStateOf<ByteArray?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(media.sha256) {
-        try { file = m.media.loadToTempFile(media) } catch (e: Exception) { failed = true }
+        try { video = m.media.load(media) } catch (e: Exception) { failed = true }
     }
-    Dialog({ file?.delete(); onDismiss() }, DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            val f = file
+            val v = video
             when {
-                f != null -> AndroidView(
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            val mc = MediaController(ctx)
-                            mc.setAnchorView(this)
-                            setMediaController(mc)
-                            setVideoPath(f.absolutePath)
-                            setOnPreparedListener { start() }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    onRelease = { it.stopPlayback() }
+                v != null -> AndroidView(
+                    factory = { ctx -> MemoryVideoView(ctx, v) { failed = true; video = null } },
+                    modifier = Modifier.fillMaxSize(),
+                    onRelease = { it.release() }
                 )
                 failed -> Text(stringResource(R.string.video_unavailable), color = Color.White)
                 else -> CircularProgressIndicator()
             }
         }
+    }
+}
+
+/**
+ * Videoplayer, der aus dem Arbeitsspeicher abspielt (N7). VideoView kann nur Dateien bzw. URIs; früher lag das
+ * entschlüsselte Video dafür als Datei im Cache.
+ */
+private class MemoryVideoView(ctx: android.content.Context, data: ByteArray, onError: () -> Unit) : FrameLayout(ctx) {
+    private val surface = SurfaceView(ctx)
+    private val player = MediaPlayer()
+    private val controller = MediaController(ctx)
+    private var prepared = false
+    private var videoW = 0
+    private var videoH = 0
+
+    init {
+        addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        player.setDataSource(ByteArrayMediaSource(data))
+        player.setOnPreparedListener {
+            prepared = true
+            it.start()
+            controller.show()
+        }
+        player.setOnVideoSizeChangedListener { _, w, h ->
+            videoW = w
+            videoH = h
+            fitSurface()
+        }
+        player.setOnErrorListener { _, _, _ -> onError(); true }
+        player.setOnCompletionListener { controller.show(0) }
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                player.setDisplay(holder)
+                if (!prepared) {
+                    try { player.prepareAsync() } catch (e: IllegalStateException) { /* bereits vorbereitet */ }
+                }
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                if (prepared && player.isPlaying) player.pause()
+                player.setDisplay(null)
+            }
+        })
+        controller.setMediaPlayer(object : MediaController.MediaPlayerControl {
+            override fun start() = player.start()
+            override fun pause() = player.pause()
+            override fun getDuration() = if (prepared) player.duration else 0
+            override fun getCurrentPosition() = if (prepared) player.currentPosition else 0
+            override fun seekTo(pos: Int) = player.seekTo(pos)
+            override fun isPlaying() = prepared && player.isPlaying
+            override fun getBufferPercentage() = 100
+            override fun canPause() = true
+            override fun canSeekBackward() = true
+            override fun canSeekForward() = true
+            override fun getAudioSessionId() = player.audioSessionId
+        })
+        controller.setAnchorView(this)
+        setOnClickListener { if (controller.isShowing) controller.hide() else controller.show() }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        fitSurface()
+    }
+
+    /** Seitenverhältnis des Videos beibehalten (eingepasst, zentriert). */
+    private fun fitSurface() {
+        if (videoW <= 0 || videoH <= 0 || width <= 0 || height <= 0) return
+        val scale = minOf(width.toFloat() / videoW, height.toFloat() / videoH)
+        val lp = LayoutParams((videoW * scale).toInt(), (videoH * scale).toInt(), Gravity.CENTER)
+        post { surface.layoutParams = lp }
+    }
+
+    fun release() {
+        controller.hide()
+        player.release()
     }
 }

@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import io.github.eiji_der_sonnige.conversa.core.Messenger
 import io.github.eiji_der_sonnige.conversa.data.ChatMessage
 import kotlinx.coroutines.launch
-import java.io.File
+import io.github.eiji_der_sonnige.conversa.media.ByteArrayMediaSource
 
 /** Spielt immer nur eine Sprachnachricht gleichzeitig ab; entschlüsselte Datei wird danach gelöscht. */
 class VoicePlayer(private val m: Messenger) {
@@ -49,7 +49,6 @@ class VoicePlayer(private val m: Messenger) {
         private set
 
     private var player: MediaPlayer? = null
-    private var file: File? = null
 
     val isPlaying: Boolean get() = playingId != null && !paused
 
@@ -62,8 +61,9 @@ class VoicePlayer(private val m: Messenger) {
         }
         release()
         loadingId = msg.id
-        val f = try {
-            m.media.loadToTempFile(media)
+        // Entschlüsselt nur im Arbeitsspeicher abspielen, keine Datei (N7).
+        val audio = try {
+            m.media.load(media)
         } finally {
             loadingId = null
         }
@@ -75,17 +75,15 @@ class VoicePlayer(private val m: Messenger) {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
-            mp.setDataSource(f.absolutePath)
+            mp.setDataSource(ByteArrayMediaSource(audio))
             mp.prepare()
         } catch (e: Exception) {
             mp.release()
-            f.delete()
             throw e
         }
         mp.setOnCompletionListener { release() }
         mp.start()
         player = mp
-        file = f
         playingId = msg.id
         paused = false
         durationMs = mp.duration.toLong().coerceAtLeast(0)
@@ -107,8 +105,6 @@ class VoicePlayer(private val m: Messenger) {
     fun release() {
         player?.release()
         player = null
-        file?.delete()
-        file = null
         playingId = null
         paused = false
         positionMs = 0

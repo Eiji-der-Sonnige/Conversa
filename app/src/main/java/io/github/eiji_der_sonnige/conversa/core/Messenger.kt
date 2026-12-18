@@ -60,7 +60,6 @@ import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.PeerConnection
-import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -737,13 +736,9 @@ class Messenger(
         }
     }
 
-    /** Sprachnachricht: Die Aufnahme wird verschlüsselt hochgeladen und danach lokal gelöscht. */
-    suspend fun sendVoice(peer: String, file: File, durationMs: Long) = withContext(Dispatchers.IO) {
-        try {
-            uploadAndSend(peer, VoiceRecorder.MIME, durationMs, "") { file.readBytes() }
-        } finally {
-            file.delete()
-        }
+    /** Sprachnachricht: Die Aufnahme (nur im Arbeitsspeicher, N7) wird verschlüsselt hochgeladen. */
+    suspend fun sendVoice(peer: String, audio: ByteArray, durationMs: Long) = withContext(Dispatchers.IO) {
+        uploadAndSend(peer, VoiceRecorder.MIME, durationMs, "") { audio }
     }
 
     private suspend fun uploadAndSend(peer: String, mime: String, durationMs: Long, name: String, read: () -> ByteArray) {

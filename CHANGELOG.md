@@ -41,6 +41,10 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), 
   auf Zeichen- bzw. Byte-Puffern, die danach überschrieben werden. Die gespeicherte Sitzung ist binär statt JSON mit
   Hex-String (wird beim ersten Start automatisch umgestellt). Beim Abmelden wird der private Schlüssel überschrieben.
   Grenze: Android und die Tastatur halten Eingaben teils selbst als String; das lässt sich aus der App nicht verhindern.
+- **N7: Keine unverschlüsselten Zwischendateien mehr.** Sprachnachrichten werden in eine anonyme Datei im
+  Arbeitsspeicher aufgenommen (memfd), Videos und Sprachnachrichten werden direkt aus dem Speicher abgespielt. Vorher
+  lagen Aufnahme bzw. entschlüsseltes Medium bis zum Senden/Abspielen (nach einem Absturz bis zum nächsten Start) im
+  App-Cache. Reste älterer Versionen werden beim Start gelöscht. Neuer, schlichter Videoplayer statt VideoView.
 
 ### Verbessert
 - Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim
