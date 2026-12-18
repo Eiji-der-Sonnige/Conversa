@@ -194,4 +194,18 @@ class GroupRulesTest {
         val oldCreator = io.github.eiji_der_sonnige.conversa.data.GroupEntry(s1, g.event, null, true, false).toJson().apply { remove("chain") }
         assertEquals(listOf(s1.id), io.github.eiji_der_sonnige.conversa.data.GroupEntry.fromJson(oldCreator)!!.chain.map { it.id })
     }
+
+    @Test
+    fun leftTimesAreStored() {
+        // N3: wann ein Ehemaliger ausgetreten ist und wann dieses Gerät das verarbeitet hat
+        val (g, s1) = chainToOutsider()
+        val entry = io.github.eiji_der_sonnige.conversa.data.GroupEntry(s1, g.event, null, true, false,
+            left = mapOf(member to 100L), leftSeen = mapOf(member to 200L))
+        val loaded = io.github.eiji_der_sonnige.conversa.data.GroupEntry.fromJson(entry.toJson())!!
+        assertEquals(100L, loaded.left[member])
+        assertEquals(200L, loaded.leftSeen[member])
+        // Ältere Einträge ohne leftSeen bleiben lesbar
+        val old = entry.toJson().apply { remove("leftSeen") }
+        assertTrue(io.github.eiji_der_sonnige.conversa.data.GroupEntry.fromJson(old)!!.leftSeen.isEmpty())
+    }
 }

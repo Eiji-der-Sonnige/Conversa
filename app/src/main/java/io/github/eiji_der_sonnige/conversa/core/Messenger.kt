@@ -605,8 +605,11 @@ class Messenger(
     /** Text- oder Dateinachricht aus einem Rumor (Kind 14/15); prüft die vom Absender gelieferten Mediendaten. */
     private fun toMessage(r: Event, chatKey: String, fromMe: Boolean, sender: String): ChatMessage? {
         val status = if (fromMe) MsgStatus.SENT else MsgStatus.RECEIVED
+        // Den Zeitpunkt legt der Absender fest (N3): Zukunftsdaten werden begrenzt, damit niemand eine Nachricht
+        // dauerhaft ans Ende des Chats setzt. Kleine Uhrabweichungen bleiben erlaubt.
+        val createdAt = minOf(r.createdAt, Event.now() + MAX_FUTURE_S)
         if (r.kind == GiftWrap.KIND_CHAT) {
-            return ChatMessage(r.id, chatKey, fromMe, MsgType.TEXT, r.content.take(20_000), null, r.createdAt, status, sender)
+            return ChatMessage(r.id, chatKey, fromMe, MsgType.TEXT, r.content.take(20_000), null, createdAt, status, sender)
         }
         if (r.kind != GiftWrap.KIND_FILE) return null
         val mime = r.tag("file-type") ?: "application/octet-stream"
@@ -618,7 +621,7 @@ class Messenger(
             r.tag("duration")?.toLongOrNull()?.coerceIn(0, Media.MAX_DURATION_MS) ?: 0L,
             r.tag("name")?.let { Media.cleanName(it) } ?: "")
         if (!m.isWellFormed()) return null
-        return ChatMessage(r.id, chatKey, fromMe, mediaType(mime), "", m, r.createdAt, status, sender)
+        return ChatMessage(r.id, chatKey, fromMe, mediaType(mime), "", m, createdAt, status, sender)
     }
 
     private fun addIncoming(m: ChatMessage) {
@@ -944,6 +947,8 @@ class Messenger(
         private const val TAG = "Messenger"
         const val MAX_MEDIA = 50L * 1024 * 1024
         private const val MAX_RUMOR_BYTES = 40_000
+        /** Höchstens so weit (Sekunden) darf der Zeitstempel einer Nachricht in der Zukunft liegen. */
+        private const val MAX_FUTURE_S = 10 * 60L
         /** Ersetzbares Event für App-Daten (NIP-78): Konto und PreKey-Bundle. */
         private const val KIND_APP_DATA = 30078
         /** One-Time PreKeys im Bundle: Zielzahl und Untergrenze fürs Auffüllen. */

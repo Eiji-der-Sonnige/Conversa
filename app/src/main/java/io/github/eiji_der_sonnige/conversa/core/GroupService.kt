@@ -137,6 +137,7 @@ class GroupService(
         if (e == null && !fromMe && head.signer != me && store.pendingInviteCount() >= MAX_PENDING_INVITES) return
         val accepted = fromMe || head.signer == me || gid in acceptedElsewhere
         store.putGroup(GroupEntry(head, genesis, null, accepted, removed = false, left = e?.left.orEmpty(),
+            leftSeen = e?.leftSeen.orEmpty(),
             chain = GroupRules.trimChain(path)))
         drainPending(gid)
         if (e == null) early.remove(gid)?.forEach { (r, s, mine) -> onMessage(r, s, mine, gid) }
@@ -152,9 +153,18 @@ class GroupService(
             return
         }
         val left = e.left.toMutableMap()
-        (e.state.members - n.members).forEach { left[it] = n.createdAt }
-        n.members.forEach { left.remove(it) }
-        store.putGroup(e.copy(state = n, prev = e.state, removed = me !in n.members, left = left, chain = chainAfter(e, n)))
+        val leftSeen = e.leftSeen.toMutableMap()
+        val now = Event.now()
+        (e.state.members - n.members).forEach {
+            left[it] = n.createdAt
+            leftSeen[it] = now
+        }
+        n.members.forEach {
+            left.remove(it)
+            leftSeen.remove(it)
+        }
+        store.putGroup(e.copy(state = n, prev = e.state, removed = me !in n.members, left = left, leftSeen = leftSeen,
+            chain = chainAfter(e, n)))
     }
 
     private fun buffer(gid: String, n: GroupState, genesis: Event) {
@@ -184,9 +194,14 @@ class GroupService(
             return
         }
         val st = e.state
-        // Nur Mitglieder – bzw. ehemalige Mitglieder für Nachrichten von vor ihrem Austritt. Hinweis: Den Zeitpunkt
-        // einer Nachricht legt der Absender fest; ein Entfernter könnte eine Nachricht also zurückdatieren.
-        val allowed = fromMe || sender in st.members || (e.left[sender]?.let { r.createdAt <= it } == true)
+        // Nur Mitglieder – bzw. ehemalige Mitglieder für Nachrichten von vor ihrem Austritt. Den Zeitpunkt legt der
+        // Absender fest (N3): Damit ein Entfernter nicht später zurückdatierte Nachrichten einschleust, werden seine
+        // Nachrichten nur bis [LEFT_GRACE_S] nach dem Verarbeiten des Austritts auf diesem Gerät angenommen. Auf einem
+        // neuen Gerät kommen Austritt und alte Nachrichten im selben Abgleich – der Verlauf bleibt vollständig.
+        val formerOk = e.left[sender]?.let { leftAt ->
+            r.createdAt <= leftAt && e.leftSeen[sender]?.let { Event.now() <= it + LEFT_GRACE_S } != false
+        } == true
+        val allowed = fromMe || sender in st.members || formerOk
         if (!allowed) return
         val key = groupChatKey(gid)
         if (!e.accepted && !fromMe && store.messageCount(key) >= Messenger.MAX_REQUEST_MESSAGES) return
@@ -316,6 +331,8 @@ class GroupService(
         /** An gerade Entfernte: „du wurdest entfernt“ mit Folgenummer, ohne Mitgliederliste (N10). */
         const val KIND_REMOVED = 25073
         const val MAX_PENDING_INVITES = 10
+        /** So lange nach dem Austritt werden verspätete Nachrichten eines Ehemaligen noch angenommen (2 Tage). */
+        private const val LEFT_GRACE_S = 2 * 24 * 3600L
         private val HEX64 = Regex("^[0-9a-f]{64}$")
     }
 }
