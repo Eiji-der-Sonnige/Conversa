@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an Conversa. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
-Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7).
+Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), weitere Härtungen (N3, N4, N6, N9, N10).
 
 ### Sicherheit
 - **H2: Forward Secrecy (Double Ratchet, X3DH)** – neue Option „Forward Secrecy (nur ein Gerät)“, standardmäßig aus.
@@ -21,6 +21,17 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7).
   ohne Admin-Rechte kann niemandem mehr eine gefälschte Fassung der Gruppe vorspielen. Einladungen ohne Nachweis
   (App-Version 1.4.x) werden **nicht mehr angenommen**. In Gruppen von vor diesem Update kann zunächst nur der
   Gründer einladen, bis er die Gruppe einmal ändert. Nach dem Entfernen ist eine erneute Einladung jetzt möglich.
+- **N10: Entfernte erhalten keine Mitgliederliste mehr**, sondern nur die Meldung „entfernt“ (nur vom Gründer bzw.
+  einem Admin angenommen, der einen entfernen darf). Hinweis: Mitglieder mit App 1.4.x erfahren so nicht mehr, dass
+  sie entfernt wurden.
+- **N3: Zeitstempel begrenzt.** Nachrichten mit Datum mehr als 10 Minuten in der Zukunft werden auf „jetzt“ gekürzt.
+  In Gruppen werden Nachrichten Ehemaliger nur noch bis 2 Tage nach dem Austritt angenommen (vorher unbegrenzt
+  rückdatierbar).
+- **N4: Sperre nach Fehlversuchen bleibt bestehen**, auch nach einem Neustart der App (Anmeldung und 2FA).
+- **Login-Sperre griff bei falschem Passwort nicht:** Ein falsches Passwort („unbekanntes Konto“) wurde nicht als
+  Fehlversuch gezählt, nur Netzwerkfehler. Jetzt sperrt die App nach 5 falschen Versuchen 5 Minuten.
+- **N6: Keine Logausgaben im Release** (Relay-Adressen, Fehlermeldungen waren per ADB im System-Log lesbar).
+- **N9: STUN-Server einstellbar und abschaltbar** (Anruf-Einstellungen). Leer = kein STUN; Datenschutzhinweise ergänzt.
 
 ### Verbessert
 - Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim
@@ -43,6 +54,10 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7).
 - M7: Einladung mit gültiger Kette (auch vom Einladenden weitergeleitet) erscheint; Fälschung durch ein Mitglied
   ohne Admin-Rechte und Einladung ohne Kette (wie 1.4.x) erscheinen nicht; App als Admin schickt die Kette ab dem
   Gründer-Anker mit, die Gegenstelle kann sie prüfen
+- N10: Entfernte Gegenstelle erhält nur die Meldung, keinen Zustand; Meldung vom Gründer setzt „kein Mitglied mehr“,
+  gefälschte Meldung eines einfachen Mitglieds wird ignoriert
+- N9: STUN-Liste ändern und leeren bleibt nach Neustart erhalten
+- N4/Login: nach 5 falschen Passwörtern Sperre, die auch nach Neustart der App bestehen bleibt
 
 ## [1.4.1] – 2026-11-29 (Build 10)
 Sicherheitsupdate: zufällige Zeitstempel für Lesebestätigungen/Anrufsignale, Medien-Laden über eigene Blossom-Server,

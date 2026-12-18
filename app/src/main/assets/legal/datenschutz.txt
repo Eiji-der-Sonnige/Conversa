@@ -1,5 +1,5 @@
 DATENSCHUTZHINWEISE
-Stand: 29.11.2026
+Stand: 19.12.2026
 
 1. Grundsatz
 Conversa ist ein nicht-kommerzielles Open-Source-Hobbyprojekt. Die Entwickler betreiben keine Server und erhalten keinerlei Daten der Nutzer – weder Kontodaten noch Nachrichten, Kontakte, Medien, IP-Adressen oder Nutzungsstatistiken. Sie erheben, speichern oder verarbeiten über die App keine personenbezogenen Daten.

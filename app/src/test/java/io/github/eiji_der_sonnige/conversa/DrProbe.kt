@@ -58,6 +58,8 @@ class DrProbe {
             "grpok", "grpforge", "grpold", "grpfwd" -> groupInvite(phase, peerHex())
             "grpcheck" -> groupCheck()
             "grpadmin" -> groupMakeAdmin(peerHex())
+            "rmsetup" -> removalSetup(peerHex())
+            "rmforge", "rmreal" -> removalNotice(phase, peerHex())
             else -> error("Unbekannte Phase $phase")
         }
     }
@@ -138,6 +140,27 @@ class DrProbe {
         println("PROBE A ist jetzt Admin in M7-ok (s3 von B)")
     }
 
+    private val rmFile = File(dir, "rm.json")
+
+    /** N10: B gründet „N10-rm“ mit D (einfaches Mitglied) und A. */
+    private fun removalSetup(a: String) {
+        val rules = io.github.eiji_der_sonnige.conversa.core.GroupRules
+        val gEv = rules.genesis(bPriv, pubOf(bPriv), "N10-rm", listOf(pubOf(dPriv), a))
+        val g = rules.parse(gEv)!!
+        sendControl(bPriv, gEv, gEv, a, g.gid)
+        rmFile.writeText(JSONObject().put("gid", g.gid).toString())
+        println("PROBE N10-rm gegründet, gid=${g.gid}")
+    }
+
+    /** N10: Meldung „entfernt“ an A – gefälscht von D (kein Admin) oder echt vom Gründer B. */
+    private fun removalNotice(phase: String, a: String) {
+        val gid = JSONObject(rmFile.readText()).getString("gid")
+        val signer = if (phase == "rmforge") dPriv else bPriv
+        val rumor = GiftWrap.rumor(pubOf(signer), 25073, listOf(listOf("g", gid)), JSONObject().put("seq", 1).toString())
+        publish(GiftWrap.wrap(rumor, signer, a))
+        println("PROBE Meldung entfernt an A gesendet (${if (phase == "rmforge") "gefälscht von D" else "vom Gründer B"})")
+    }
+
     /** Was hat A (als Admin) beim Einladen von C mitgeschickt, und lässt sich die Kette prüfen? */
     private fun groupCheck() {
         val rules = io.github.eiji_der_sonnige.conversa.core.GroupRules
@@ -149,6 +172,10 @@ class DrProbe {
         for (w in wraps) {
             val seal = GiftWrap.openSeal(w, cPriv) ?: continue
             val rumor = GiftWrap.openLegacy(seal, cPriv) ?: continue
+            if (rumor.kind == 25073) {
+                println("PROBE Meldung entfernt von ${seal.pubkey.take(8)}: ${rumor.content} (Gruppe ${rumor.tag("g")?.take(8)})")
+                continue
+            }
             if (rumor.kind != 25070) continue
             val o = JSONObject(rumor.content)
             val st = rules.parse(Event.fromJson(o.getJSONObject("state"))) ?: continue
@@ -157,7 +184,7 @@ class DrProbe {
         }
         for ((gid, v) in byGid) {
             val path = rules.verifiedPath(v.first, v.second)!!
-            println("PROBE Gruppe ${v.first.name} gid=${gid.take(8)}: ${v.second.size} Zustände, Pfad seq=${path.map { it.seq }}, " +
+            println("PROBE Gruppe ${v.first.name} gid=${gid.take(8)}: ${v.second.size} Zustände seq=${v.second.map { it.seq }.sorted()}, Pfad seq=${path.map { it.seq }}, " +
                 "Anker vom Ersteller=${path.first().signer == path.first().creator}, C Mitglied=${c in path.last().members}")
         }
         if (byGid.isEmpty()) println("PROBE keine Gruppenzustände an C")
