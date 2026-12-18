@@ -10,7 +10,6 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.app.ServiceCompat
 import io.github.eiji_der_sonnige.conversa.data.AppSettings
 import io.github.eiji_der_sonnige.conversa.data.SecureFiles
@@ -33,7 +32,7 @@ class ConnectionService : Service() {
             )
         } catch (e: Exception) {
             // z. B. ForegroundServiceStartNotAllowedException, wenn Android den Start aus dem Hintergrund verbietet
-            Log.w(TAG, "Hintergrunddienst nicht erlaubt: ${e.message}")
+            AppLog.w(TAG, "Hintergrunddienst nicht erlaubt: ${e.message}")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -98,7 +97,7 @@ class ConnectionService : Service() {
             try {
                 ctx.startForegroundService(Intent(ctx, ConnectionService::class.java))
             } catch (e: Exception) {
-                Log.w(TAG, "Start nicht möglich: ${e.message}")
+                AppLog.w(TAG, "Start nicht möglich: ${e.message}")
             }
         }
 

@@ -4,7 +4,7 @@ import android.content.Context
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.SystemClock
-import android.util.Log
+import io.github.eiji_der_sonnige.conversa.core.AppLog
 import java.io.File
 
 /**
@@ -94,7 +94,7 @@ class VoiceRecorder(private val ctx: Context) {
             d.takeIf { it > 0 }
         }
     } catch (e: Exception) {
-        Log.w("VoiceRecorder", "Dauer nicht ermittelbar: ${e.message}")
+        AppLog.w("VoiceRecorder", "Dauer nicht ermittelbar: ${e.message}")
         null
     }
 

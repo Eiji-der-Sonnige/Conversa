@@ -1,7 +1,7 @@
 package io.github.eiji_der_sonnige.conversa.nostr
 
 import android.os.SystemClock
-import android.util.Log
+import io.github.eiji_der_sonnige.conversa.core.AppLog
 import io.github.eiji_der_sonnige.conversa.crypto.randomBytes
 import io.github.eiji_der_sonnige.conversa.crypto.toHex
 import kotlinx.coroutines.CoroutineScope
@@ -71,7 +71,7 @@ class RelayPool(private val scope: CoroutineScope, private val client: OkHttpCli
         try {
             sockets[url] = client.newWebSocket(Request.Builder().url(url).build(), Listener(url))
         } catch (e: Exception) {
-            Log.w(TAG, "Relay $url ungültig: ${e.message}")
+            AppLog.w(TAG, "Relay $url ungültig: ${e.message}")
         }
     }
 
@@ -143,7 +143,7 @@ class RelayPool(private val scope: CoroutineScope, private val client: OkHttpCli
                 val known = synchronized(seen) { seen.containsKey(key) }
                 if (known) return
                 if (!ev.verify()) {
-                    Log.w(TAG, "Ungültige Signatur von $url verworfen")
+                    AppLog.w(TAG, "Ungültige Signatur von $url verworfen")
                     return
                 }
                 // Atomar prüfen und eintragen: Jedes Relay hat einen eigenen Thread. Kommt dasselbe
@@ -158,10 +158,10 @@ class RelayPool(private val scope: CoroutineScope, private val client: OkHttpCli
                 val id = arr.optString(1)
                 val ok = arr.optBoolean(2)
                 if (ok) pending.removeAll { it.contains(id) }
-                else Log.w(TAG, "$url lehnte Event ab: ${arr.optString(3)}")
+                else AppLog.w(TAG, "$url lehnte Event ab: ${arr.optString(3)}")
                 _oks.tryEmit(id to ok)
             }
-            "NOTICE", "CLOSED" -> Log.i(TAG, "$url: $text")
+            "NOTICE", "CLOSED" -> AppLog.i(TAG, "$url: $text")
         }
     }
 
@@ -179,7 +179,7 @@ class RelayPool(private val scope: CoroutineScope, private val client: OkHttpCli
             val pinged = lastPing[url]
             val active = lastActivity[url] ?: 0L
             if (pinged != null && active < pinged && now - pinged > PING_TIMEOUT_MS) {
-                Log.i(TAG, "$url antwortet nicht mehr – neu verbinden")
+                AppLog.i(TAG, "$url antwortet nicht mehr – neu verbinden")
                 ws.cancel() // löst onFailure -> down() -> Neuverbindung aus
                 return@forEach
             }
@@ -225,7 +225,7 @@ class RelayPool(private val scope: CoroutineScope, private val client: OkHttpCli
         var sent = 0
         sockets.forEach { (u, ws) -> if (connected[u] == true && ws.send(msg)) sent++ }
         if (pending.size < 200) pending.add(msg)
-        if (sent == 0) Log.i(TAG, "Kein Relay verbunden – Event gepuffert")
+        if (sent == 0) AppLog.i(TAG, "Kein Relay verbunden – Event gepuffert")
     }
 
     /** Einmalige Abfrage, wartet auf EOSE der verbundenen Relays oder Timeout. */

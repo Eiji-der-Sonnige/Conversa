@@ -6,7 +6,7 @@ import android.os.PowerManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
-import android.util.Log
+import io.github.eiji_der_sonnige.conversa.core.AppLog
 import java.io.File
 import java.io.IOException
 import java.security.KeyStore
@@ -92,7 +92,7 @@ object Vault {
             try {
                 return generate(KEK_ALIAS, unlocked, strong)
             } catch (e: Exception) {
-                Log.i(TAG, "KEK (entsperrt=$unlocked, StrongBox=$strong) nicht möglich: ${e.javaClass.simpleName}")
+                AppLog.i(TAG, "KEK (entsperrt=$unlocked, StrongBox=$strong) nicht möglich: ${e.javaClass.simpleName}")
             }
         }
         throw IOException("Kein Keystore-Schlüssel möglich")
@@ -135,7 +135,7 @@ object Vault {
             if (e is android.security.keystore.KeyPermanentlyInvalidatedException || e is javax.crypto.AEADBadTagException) {
                 // Endgültig unbrauchbar (z. B. Keystore zurückgesetzt): Die geschützten Daten sind verloren und
                 // werden wie beschädigte Dateien behandelt (neue Anmeldung, Verlauf kommt von den Relays).
-                Log.w(TAG, "Datenschlüssel unbrauchbar, wird neu angelegt: ${e.javaClass.simpleName}")
+                AppLog.w(TAG, "Datenschlüssel unbrauchbar, wird neu angelegt: ${e.javaClass.simpleName}")
                 try { keyStore().deleteEntry(KEK_ALIAS) } catch (_: Exception) {}
                 file.delete()
             }

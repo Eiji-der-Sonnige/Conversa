@@ -1,7 +1,7 @@
 package io.github.eiji_der_sonnige.conversa.data
 
 import android.content.Context
-import android.util.Log
+import io.github.eiji_der_sonnige.conversa.core.AppLog
 import io.github.eiji_der_sonnige.conversa.crypto.DoubleRatchet
 import io.github.eiji_der_sonnige.conversa.crypto.LocalPreKeys
 import org.json.JSONObject
@@ -26,7 +26,7 @@ object RatchetStore {
             DoubleRatchet.RatchetState.fromByteArray(data)
         } catch (e: Exception) {
             // Beschädigt: wie "keine Session" behandeln. Die nächste Session überschreibt die Datei.
-            Log.w(TAG, "Ratchet-State unlesbar: ${e.javaClass.simpleName}")
+            AppLog.w(TAG, "Ratchet-State unlesbar: ${e.javaClass.simpleName}")
             null
         }
     }

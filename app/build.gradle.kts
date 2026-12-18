@@ -58,6 +58,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true // BuildConfig.DEBUG: Logausgaben nur in Debug-Builds (AppLog)
     }
     // Eine APK pro Prozessortyp: Die WebRTC-Bibliothek ist je Typ ~6–13 MB groß, ein Handy braucht nur eine.
     // arm64-v8a = fast alle Handys, armeabi-v7a = sehr alte 32-Bit-Geräte, x86_64 = Android-Emulator auf dem

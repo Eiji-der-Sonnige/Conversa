@@ -3,7 +3,7 @@ package io.github.eiji_der_sonnige.conversa.call
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.util.Log
+import io.github.eiji_der_sonnige.conversa.core.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -121,7 +121,7 @@ class CallManager(
                 if (_state.value is CallState.Outgoing && callId == myCall) hangupInternal()
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Anruf fehlgeschlagen", e)
+            AppLog.e(TAG, "Anruf fehlgeschlagen", e)
             hangupInternal()
         }
     }
@@ -177,7 +177,7 @@ class CallManager(
                 "hangup", "reject", "busy" -> if (from == peer && cid == callId) cleanup()
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Signal-Fehler", e)
+            AppLog.e(TAG, "Signal-Fehler", e)
         }
     }
 
@@ -196,7 +196,7 @@ class CallManager(
             drainRemoteCandidates()
             becomeActive(st.peer, st.video)
         } catch (e: Exception) {
-            Log.e(TAG, "Annehmen fehlgeschlagen", e)
+            AppLog.e(TAG, "Annehmen fehlgeschlagen", e)
             hangupInternal()
         }
     }
@@ -209,7 +209,7 @@ class CallManager(
             delay(CONNECT_TIMEOUT_MS)
             val s = _state.value
             if (s is CallState.Active && !s.connected && callId == myCall) {
-                Log.w(TAG, "Keine Verbindung zustande gekommen – Anruf beendet")
+                AppLog.w(TAG, "Keine Verbindung zustande gekommen – Anruf beendet")
                 hangupInternal()
             }
         }

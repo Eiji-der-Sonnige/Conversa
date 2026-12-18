@@ -2,7 +2,7 @@ package io.github.eiji_der_sonnige.conversa.data
 
 import android.content.Context
 import android.util.AtomicFile
-import android.util.Log
+import io.github.eiji_der_sonnige.conversa.core.AppLog
 import io.github.eiji_der_sonnige.conversa.crypto.Vault
 import io.github.eiji_der_sonnige.conversa.crypto.VaultLockedException
 import org.json.JSONObject
@@ -83,7 +83,7 @@ object SecureFiles {
             Vault.decrypt(blob).also { plain ->
                 // Altes Format (bis 1.4): gleich mit dem neuen Schlüssel neu schreiben, falls möglich.
                 if (Vault.isLegacy(blob) && !Vault.isLocked()) {
-                    try { writeNow(ctx, name, plain) } catch (e: Exception) { Log.w(TAG, "Umschlüsseln später: ${e.javaClass.simpleName}") }
+                    try { writeNow(ctx, name, plain) } catch (e: Exception) { AppLog.w(TAG, "Umschlüsseln später: ${e.javaClass.simpleName}") }
                 }
             }
         } catch (e: VaultLockedException) {
@@ -125,7 +125,7 @@ object SecureFiles {
                 writeNow(ctx, name, data)
                 pending.remove(name)
             } catch (e: Exception) {
-                Log.w(TAG, "Nachholen fehlgeschlagen: ${e.javaClass.simpleName}")
+                AppLog.w(TAG, "Nachholen fehlgeschlagen: ${e.javaClass.simpleName}")
             }
         }
         if (Vault.hasLegacyKey()) {
@@ -138,7 +138,7 @@ object SecureFiles {
                     writeNow(ctx, f.name, Vault.decrypt(blob))
                 } catch (e: Exception) {
                     allMigrated = false
-                    Log.w(TAG, "Umschlüsseln fehlgeschlagen: ${e.javaClass.simpleName}")
+                    AppLog.w(TAG, "Umschlüsseln fehlgeschlagen: ${e.javaClass.simpleName}")
                 }
             }
             if (allMigrated) Vault.deleteLegacyKey()

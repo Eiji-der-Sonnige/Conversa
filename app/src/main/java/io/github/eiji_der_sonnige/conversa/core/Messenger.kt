@@ -4,7 +4,6 @@ import io.github.eiji_der_sonnige.conversa.R
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Log
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.PowerManager
@@ -74,7 +73,7 @@ class Messenger(
     /** Netzwerkeinstellungen gelten ab Start; Lesebestätigungen u. Ä. werden live übernommen. */
     @Volatile var settings: AppSettings,
 ) {
-    private val handler = CoroutineExceptionHandler { _, e -> Log.e(TAG, "Unerwarteter Fehler", e) }
+    private val handler = CoroutineExceptionHandler { _, e -> AppLog.e(TAG, "Unerwarteter Fehler", e) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + handler)
 
     // Keine OkHttp-Pings: Den Herzschlag übernimmt RelayPool gebündelt und im Hintergrund seltener (Akku).
@@ -199,7 +198,7 @@ class Messenger(
                 if (created) then?.invoke()
             } catch (e: Exception) {
                 bundleMisses[peer] = now
-                Log.w(TAG, "PreKey-Bundle: ${e.javaClass.simpleName}")
+                AppLog.w(TAG, "PreKey-Bundle: ${e.javaClass.simpleName}")
             } finally {
                 bundleFetches.remove(peer)
             }
@@ -306,7 +305,7 @@ class Messenger(
             withdrawForwardSecrecy()
             delay(2_000) // Relays Zeit zum Senden geben, bevor die Verbindungen schließen
         } catch (e: Exception) {
-            Log.w(TAG, "Forward Secrecy zurückziehen: ${e.javaClass.simpleName}")
+            AppLog.w(TAG, "Forward Secrecy zurückziehen: ${e.javaClass.simpleName}")
         }
     }
 
@@ -410,10 +409,10 @@ class Messenger(
             val buffered = try { Inbox.read(ctx) } catch (e: Exception) { emptyList() }
             val bufferedDr = try { Inbox.readRumors(ctx) } catch (e: Exception) { emptyList() }
             if (buffered.isNotEmpty() || bufferedDr.isNotEmpty()) {
-                buffered.forEach { try { handleWrap(it) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") } }
+                buffered.forEach { try { handleWrap(it) } catch (e: Exception) { AppLog.w(TAG, "Puffer: ${e.javaClass.simpleName}") } }
                 // Per Double Ratchet entschlüsselte Rumors (deren Wraps lassen sich nicht erneut öffnen).
                 bufferedDr.forEach { (sender, rumor) ->
-                    try { handleRumor(rumor, sender, viaRatchet = true) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
+                    try { handleRumor(rumor, sender, viaRatchet = true) } catch (e: Exception) { AppLog.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
                 }
                 store.flush()
                 if (!Vault.isLocked() && !SecureFiles.hasPending()) Inbox.clear(ctx)
@@ -425,7 +424,7 @@ class Messenger(
                     wakeLock.acquire(5_000)
                     // Gesperrt lässt sich der Verlauf nicht speichern: Roh-Event zusätzlich puffern.
                     if (Vault.isLocked() || SecureFiles.hasPending()) {
-                        try { Inbox.append(ctx, it.event) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
+                        try { Inbox.append(ctx, it.event) } catch (e: Exception) { AppLog.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
                     }
                     handleWrap(it.event)
                 }
@@ -494,7 +493,7 @@ class Messenger(
             ctx.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
             netCallback = cb
         } catch (e: Exception) {
-            Log.w(TAG, "Netzwerküberwachung nicht verfügbar: ${e.message}")
+            AppLog.w(TAG, "Netzwerküberwachung nicht verfügbar: ${e.message}")
         }
     }
 
@@ -542,7 +541,7 @@ class Messenger(
         // Der Ratchet ist jetzt weitergeschaltet, der Wrap lässt sich nicht noch einmal öffnen. Ist der Verlauf
         // gerade nicht speicherbar (Gerät gesperrt), den entschlüsselten Rumor sichern.
         if (rumor.kind != GiftWrap.KIND_FS && (Vault.isLocked() || SecureFiles.hasPending())) {
-            try { Inbox.appendRumor(ctx, sender, rumor) } catch (e: Exception) { Log.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
+            try { Inbox.appendRumor(ctx, sender, rumor) } catch (e: Exception) { AppLog.w(TAG, "Puffer: ${e.javaClass.simpleName}") }
         }
         handleRumor(rumor, sender, viaRatchet = true)
     }
