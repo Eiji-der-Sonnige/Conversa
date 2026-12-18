@@ -23,13 +23,15 @@ object SecureFiles {
     /** Forward Secrecy (H2): eigene PreKeys und ein Ratchet-State je Kontakt ([RATCHET_PREFIX] + pubkey). */
     const val PREKEYS = "prekeys.json"
     const val RATCHET_PREFIX = "dr_"
+    /** Fehlversuchszähler für Anmeldung und 2FA (siehe AuthLimits). */
+    const val LIMITS = "limits.json"
 
     /**
      * Diese Dateien müssen auch bei gesperrtem Gerät les- und schreibbar sein (Hintergrundempfang). Ratchet-States
      * gehören dazu: Jede empfangene Nachricht schaltet den Ratchet weiter, und ein nicht gespeicherter State
      * würde die Session zerstören. Forward Secrecy für bereits empfangene Nachrichten bleibt davon unberührt.
      */
-    private val RECEIVE_FILES = setOf(AppSettings.FILE, INBOX, INBOX_DR, PREKEYS)
+    private val RECEIVE_FILES = setOf(AppSettings.FILE, INBOX, INBOX_DR, PREKEYS, LIMITS)
 
     private fun tierFor(name: String) =
         if (name in RECEIVE_FILES || name.startsWith(RATCHET_PREFIX)) Vault.Tier.RECEIVE else Vault.Tier.PROTECTED

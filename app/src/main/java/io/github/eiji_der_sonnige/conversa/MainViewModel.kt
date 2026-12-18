@@ -16,6 +16,7 @@ import io.github.eiji_der_sonnige.conversa.crypto.Totp
 import io.github.eiji_der_sonnige.conversa.crypto.hexToBytes
 import io.github.eiji_der_sonnige.conversa.crypto.toHex
 import io.github.eiji_der_sonnige.conversa.data.AppSettings
+import io.github.eiji_der_sonnige.conversa.data.AuthLimits
 import io.github.eiji_der_sonnige.conversa.data.ChatMessage
 import io.github.eiji_der_sonnige.conversa.data.SecureFiles
 import kotlinx.coroutines.Dispatchers
@@ -54,18 +55,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings
 
-    private var failedTotp = 0
-    private var totpLockedUntil = 0L
-    private var failedLoginAttempts = 0
-    private var loginLockedUntil = 0L
+    // Fehlversuche: dauerhaft gespeichert (N4), beim Start geladen, Änderungen im Hintergrund geschrieben.
+    @Volatile private var loginLimit = AuthLimits.Limit()
+    @Volatile private var totpLimit = AuthLimits.Limit()
 
     companion object {
         private const val MAX_LOGIN_ATTEMPTS = 5
         private const val LOGIN_LOCKOUT_MS = 5 * 60 * 1000L
+        private const val MAX_TOTP_ATTEMPTS = 5
+        private const val TOTP_LOCKOUT_BASE_MS = 30_000L
+        /** Längste 2FA-Sperre: 30 s · 2^6 = 32 min. */
+        private const val TOTP_LOCKOUT_MAX_MS = TOTP_LOCKOUT_BASE_MS shl 6
+        private const val KEY_LOGIN = "login"
+        private const val KEY_TOTP = "totp"
+    }
+
+    private fun setLoginLimit(l: AuthLimits.Limit) {
+        loginLimit = l
+        viewModelScope.launch(Dispatchers.IO) { AuthLimits.save(ctx, KEY_LOGIN, l) }
+    }
+
+    private fun setTotpLimit(l: AuthLimits.Limit) {
+        totpLimit = l
+        viewModelScope.launch(Dispatchers.IO) { AuthLimits.save(ctx, KEY_TOTP, l) }
     }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            loginLimit = AuthLimits.load(ctx, KEY_LOGIN)
+            totpLimit = AuthLimits.load(ctx, KEY_TOTP)
             _settings.value = AppSettings.load(ctx)
             // Läuft der Hintergrunddienst schon, wird dessen Verbindung übernommen.
             var m = Session.restore(ctx)
@@ -99,9 +117,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun login(username: String, password: CharArray, confirm: CharArray?, newAccount: Boolean) {
         if (_busy.value) return
-        val now = System.currentTimeMillis()
-        if (now < loginLockedUntil) {
-            _error.value = ctx.getString(R.string.err_too_many, ((loginLockedUntil - now) / 1000 + 1).toInt())
+        val locked = AuthLimits.remainingMs(loginLimit, System.currentTimeMillis(), LOGIN_LOCKOUT_MS)
+        if (locked > 0) {
+            _error.value = ctx.getString(R.string.err_too_many, (locked / 1000 + 1).toInt())
             return
         }
         val user = KeyDerivation.normalizeUsername(username)
@@ -150,10 +168,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun recordFailedLogin(isNewAccount: Boolean) {
         if (isNewAccount) return
-        failedLoginAttempts++
-        if (failedLoginAttempts >= MAX_LOGIN_ATTEMPTS) {
-            loginLockedUntil = System.currentTimeMillis() + LOGIN_LOCKOUT_MS
+        val fails = loginLimit.fails + 1
+        if (fails >= MAX_LOGIN_ATTEMPTS) {
+            setLoginLimit(AuthLimits.Limit(fails, System.currentTimeMillis() + LOGIN_LOCKOUT_MS))
             _error.value = ctx.getString(R.string.err_too_many, (LOGIN_LOCKOUT_MS / 1000).toInt())
+        } else {
+            setLoginLimit(loginLimit.copy(fails = fails))
         }
     }
 
@@ -180,8 +200,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) {
             SecureFiles.writeJson(ctx, Session.FILE, JSONObject().put("priv", identity.privKey.toHex()).put("user", identity.username))
         }
-        failedLoginAttempts = 0
-        loginLockedUntil = 0
+        setLoginLimit(AuthLimits.Limit())
         _screen.value = Screen.Chats
         if (_settings.value.background) ConnectionService.start(ctx)
     }
@@ -189,19 +208,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun verifyTotp(code: String) {
         val st = _screen.value as? Screen.TotpVerify ?: return
         val now = System.currentTimeMillis()
-        if (now < totpLockedUntil) {
-            _error.value = ctx.getString(R.string.err_too_many, ((totpLockedUntil - now) / 1000 + 1).toInt())
+        val locked = AuthLimits.remainingMs(totpLimit, now, TOTP_LOCKOUT_MAX_MS)
+        if (locked > 0) {
+            _error.value = ctx.getString(R.string.err_too_many, (locked / 1000 + 1).toInt())
             return
         }
         if (checkTotp(st.secret, code)) {
-            failedTotp = 0
+            setTotpLimit(AuthLimits.Limit())
             val m = _messenger.value ?: return
             viewModelScope.launch {
                 if (st.newSession) finishLogin(m.identity) else _screen.value = Screen.Chats
             }
         } else {
-            failedTotp++
-            if (failedTotp >= 5) totpLockedUntil = now + 30_000L * (1L shl minOf(failedTotp - 5, 6))
+            val fails = totpLimit.fails + 1
+            val until = if (fails >= MAX_TOTP_ATTEMPTS) {
+                now + (TOTP_LOCKOUT_BASE_MS shl minOf(fails - MAX_TOTP_ATTEMPTS, 6))
+            } else totpLimit.lockedUntil
+            setTotpLimit(AuthLimits.Limit(fails, until))
             _error.value = ctx.getString(R.string.err_wrong_code) + clockHint()
         }
     }
