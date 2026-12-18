@@ -19,12 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 
 fun qrBitmap(text: String, size: Int = 640): Bitmap {
-    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
+    val m = QrEncoder.encode(text, size)
     val pixels = IntArray(size * size) { i ->
         if (m.get(i % size, i / size)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
     }

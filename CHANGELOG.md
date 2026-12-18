@@ -24,6 +24,12 @@ Forward Secrecy (H2) als Opt-in.
 - Datenschutzhinweise (DE/EN) um das PreKey-Bundle und die lokalen Session-Daten ergänzt.
 - Texte in Chat und 2FA-Einrichtung über `LocalResources` (Lint-Fehler behoben, korrekt bei Sprachwechsel).
 
+### Behoben
+- **QR-Code der Kontakt-ID war bei etwa 0,3–1 % der Konten für den Scanner nicht lesbar** (zufällige Datenmuster
+  ähnelten den Suchmarkierungen). Die App prüft ihren QR-Code jetzt selbst und wählt bei Bedarf ein anderes
+  Füllmuster; der Inhalt bleibt gleich. Test mit 300 zufälligen IDs statt einer (der alte Test schlug deshalb
+  gelegentlich fehl).
+
 ### Getestet (Emulator, Android 17, Release-Build, Gegenstelle per `DrProbe`)
 - Bundle wird beim Einschalten veröffentlicht (50 One-Time PreKeys), beim Ausschalten zurückgezogen
 - Erste Nachricht der Gegenstelle (X3DH) kommt als Nachrichtenanfrage an; Antworten in beide Richtungen per Ratchet,
