@@ -32,6 +32,10 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), 
   Fehlversuch gezählt, nur Netzwerkfehler. Jetzt sperrt die App nach 5 falschen Versuchen 5 Minuten.
 - **N6: Keine Logausgaben im Release** (Relay-Adressen, Fehlermeldungen waren per ADB im System-Log lesbar).
 - **N9: STUN-Server einstellbar und abschaltbar** (Anruf-Einstellungen). Leer = kein STUN; Datenschutzhinweise ergänzt.
+- **N2: Signaturen und Schlüsselaustausch mit libsecp256k1** (Bitcoin Core, über ACINQ secp256k1-kmp 0.26.0) statt
+  eigener BigInteger-Arithmetik. Alles, was den privaten Schlüssel berührt, läuft jetzt konstantzeitig (kein
+  Timing-Seitenkanal). Identitäten, Signaturen und NIP-44-Schlüssel bleiben bitgenau gleich (Vergleichstest gegen die
+  alte Fassung). Die APK wird je Prozessortyp etwa 0,5–1,5 MB größer.
 
 ### Verbessert
 - Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim

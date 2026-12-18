@@ -6,6 +6,7 @@ Lizenztexte befinden sich in den Dateien dieses Ordners:
 
   apache-2.0.txt           Apache License, Version 2.0
   bouncycastle-mit.txt     Bouncy-Castle-Lizenz (MIT)
+  libsecp256k1-mit.txt     libsecp256k1-Lizenz (MIT)
   webrtc-bsd-3-clause.txt  WebRTC-Lizenz (BSD 3-Clause)
   webrtc-third-party.txt   Lizenzen der in WebRTC enthaltenen Komponenten
 
@@ -24,7 +25,7 @@ Kotlin Standard Library, Kotlin Coroutines
 JetBrains Java Annotations
   Copyright JetBrains s.r.o.
 
-OkHttp 4.12.0
+OkHttp 4.12.1
   Copyright Square, Inc.
 
 Okio 3.6.0
@@ -33,8 +34,11 @@ Okio 3.6.0
 ZXing Core 3.5.3
   Copyright ZXing authors
 
-stream-webrtc-android 1.3.8 (Android-Paketierung von WebRTC)
+stream-webrtc-android 1.3.10 (Android-Paketierung von WebRTC)
   Copyright Stream.io, Inc.
+
+secp256k1-kmp 0.26.0 (Kotlin/JNI-Anbindung von libsecp256k1)
+  Copyright ACINQ SAS
 
 Guava ListenableFuture
   Copyright The Guava Authors
@@ -52,9 +56,15 @@ NOTICE (OkHttp):
 
 MIT-Lizenz  (bouncycastle-mit.txt)
 -----------------------------------------------------------------
-Bouncy Castle Crypto (bcprov-jdk18on 1.80)
+Bouncy Castle Crypto (bcprov-jdk18on 1.87)
   Copyright (c) 2000-2023 The Legion of the Bouncy Castle Inc.
   (https://www.bouncycastle.org)
+
+MIT-Lizenz  (libsecp256k1-mit.txt)
+-----------------------------------------------------------------
+libsecp256k1 (Signaturen und Schlüsselaustausch auf secp256k1)
+  Copyright (c) 2013 Pieter Wuille
+  (https://github.com/bitcoin-core/secp256k1)
 
 
 BSD 3-Clause  (webrtc-bsd-3-clause.txt)

@@ -111,6 +111,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.bouncycastle)
+    // libsecp256k1 (konstantzeitige Signaturen und ECDH, SECURITY_REPORT N2); Unit-Tests nutzen die JVM-Variante
+    implementation(libs.secp256k1.android)
     implementation(libs.webrtc)
     implementation(libs.zxing.core)
     // QR-Scanner (Kontakt-ID): Kamerabild wird nur lokal ausgewertet
@@ -118,6 +120,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     testImplementation(libs.junit)
+    testImplementation(libs.secp256k1.jvm)
     testImplementation("org.json:json:20240303")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

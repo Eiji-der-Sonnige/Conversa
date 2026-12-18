@@ -337,6 +337,7 @@ private fun InfoSection(m: Messenger) {
                         stringResource(R.string.lic_notices) to "licenses/NOTICES.txt",
                         stringResource(R.string.lic_apache) to "licenses/apache-2.0.txt",
                         stringResource(R.string.lic_mit) to "licenses/bouncycastle-mit.txt",
+                        stringResource(R.string.lic_secp) to "licenses/libsecp256k1-mit.txt",
                         "BSD 3-Clause (WebRTC)" to "licenses/webrtc-bsd-3-clause.txt",
                         stringResource(R.string.lic_webrtc_third) to "licenses/webrtc-third-party.txt",
                     ).forEach { (name, path) ->

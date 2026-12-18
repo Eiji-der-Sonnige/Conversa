@@ -164,6 +164,7 @@
     <string name="legal">Legal</string>
     <string name="lic_apache">Apache License 2.0 (AndroidX, Kotlin, OkHttp, Okio, ZXing, Stream WebRTC and others)</string>
     <string name="lic_mit">MIT License (Bouncy Castle)</string>
+    <string name="lic_secp">MIT License (libsecp256k1)</string>
     <string name="lic_notices">Overview &amp; copyright notices</string>
     <string name="lic_webrtc_third">Components included in WebRTC (BoringSSL, Opus, libvpx, AV1 and others)</string>
     <string name="license">License</string>

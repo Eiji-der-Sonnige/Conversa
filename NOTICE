@@ -7,6 +7,7 @@ Es enthält Software Dritter. Copyright-Hinweise und vollständige Lizenztexte:
   app/src/main/assets/licenses/NOTICES.txt
   app/src/main/assets/licenses/apache-2.0.txt
   app/src/main/assets/licenses/bouncycastle-mit.txt
+  app/src/main/assets/licenses/libsecp256k1-mit.txt
   app/src/main/assets/licenses/webrtc-bsd-3-clause.txt
   app/src/main/assets/licenses/webrtc-third-party.txt
 

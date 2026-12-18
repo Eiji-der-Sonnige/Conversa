@@ -7,6 +7,8 @@
 # WebRTC ruft Java-Klassen per JNI aus nativem Code auf.
 -keep class org.webrtc.** { *; }
 -keep class livekit.org.webrtc.** { *; }
+# libsecp256k1 (ACINQ): JNI-Methoden und Loader, die per Reflexion gesucht werden.
+-keep class fr.acinq.secp256k1.** { *; }
 # Bouncy Castle (Argon2, HKDF, ChaCha20) – Klassen werden teils per Reflexion geladen.
 -keep class org.bouncycastle.crypto.** { *; }
 -dontwarn org.bouncycastle.**
