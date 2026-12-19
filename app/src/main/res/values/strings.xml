@@ -317,4 +317,22 @@
     <string name="you">Du</string>
     <string name="your_id">Deine Kontakt-ID</string>
     <string name="your_id_text">Teile diese ID, damit andere dich hinzufügen können. Sie verrät nichts über dich.</string>
+    <string name="err_account_moved">Dieses Konto ist auf eine neue ID umgezogen. Melde dich mit deinem neuen Passwort an.</string>
+    <string name="account_security">Kontosicherheit</string>
+    <string name="move_recommended">Dein Konto wurde vor Version 1.4 erstellt und nutzt die ältere, schwächere Schlüsselableitung. Wer deine ID kennt, kann Passwörter offline durchprobieren. Empfehlung: auf eine neue ID mit neuem, starkem Passwort umziehen.</string>
+    <string name="move_v2">Dein Konto nutzt die stärkere Schlüsselableitung (ab 1.4). Ein Umzug lohnt sich nur, wenn dein Passwort schwach oder bekannt geworden ist.</string>
+    <string name="move_unknown">Konten von vor Version 1.4 nutzen eine schwächere Schlüsselableitung. Wurde dein Konto damals erstellt oder ist dein Passwort schwach, zieh auf eine neue ID mit neuem Passwort um. Nach der nächsten Anmeldung zeigt die App hier, welches Verfahren dein Konto nutzt.</string>
+    <string name="move_done">Dein Konto ist umgezogen. Nachrichten an deine frühere ID kommen weiter an, Gruppen laufen über die frühere ID.</string>
+    <string name="move_button">Auf neue ID umziehen</string>
+    <string name="move_title">Auf neue ID umziehen</string>
+    <string name="move_text">Du bekommst eine neue ID: gleicher Benutzername, neues Passwort, stärkere Schlüsselableitung. Deine Kontakte erhalten eine Nachricht und bestätigen den Umzug in ihrem Chat. Verlauf, Kontakte und Einstellungen bleiben erhalten, Nachrichten an deine alte ID kommen weiter an. Gruppen laufen über die alte ID weiter – für vollen Schutz dort neu einladen lassen. Melde dich danach auf allen Geräten mit dem neuen Passwort an; mit dem alten erscheint ein Hinweis. Forward Secrecy beginnt mit allen Kontakten neu.</string>
+    <string name="new_password">Neues Passwort</string>
+    <string name="move_confirm">Umziehen</string>
+    <string name="move_ok">Umzug abgeschlossen. Deine neue ID steht in den Einstellungen.</string>
+    <string name="err_move_same">Das neue Passwort ergibt dieselbe ID. Wähle ein anderes.</string>
+    <string name="err_move_exists">Mit diesem Passwort gibt es schon ein Konto. Wähle ein anderes.</string>
+    <string name="err_move">Umzug fehlgeschlagen: %1$s</string>
+    <string name="contact_moved">%1$s ist auf eine neue ID umgezogen (%2$s). Kontakt übernehmen? Am besten kurz auf anderem Weg bestätigen lassen, z. B. persönlich.</string>
+    <string name="move_accept">Übernehmen</string>
+    <string name="move_ignore">Ignorieren</string>
 </resources>

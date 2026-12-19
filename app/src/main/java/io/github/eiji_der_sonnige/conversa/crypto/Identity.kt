@@ -12,15 +12,42 @@ import org.json.JSONObject
  * abgeleitet (Argon2id, speicherhart). Es gibt keinen Server, keine E-Mail, keine Telefonnummer.
  * Gleiche Zugangsdaten auf einem neuen Gerät = gleiche Identität.
  */
-class Identity(val privKey: ByteArray, val username: String) {
+class Identity(
+    val privKey: ByteArray,
+    val username: String,
+    /** Verfahren, mit dem der Schlüssel abgeleitet wurde; null = unbekannt (Sitzung von vor 1.5). */
+    val kdf: KdfVersion? = null,
+    /**
+     * Frühere Schlüssel nach einem Kontoumzug (H1), neueste zuerst. Mit ihnen kommen Nachrichten von Kontakten an,
+     * die den Umzug noch nicht übernommen haben; Gruppen laufen weiter über den ursprünglichen Schlüssel.
+     */
+    val previousKeys: List<ByteArray> = emptyList(),
+) {
     val pubHex: String = Secp256k1.pubKeyXOnly(privKey).toHex()
     val npub: String get() = Npub.encode(pubHex)
+    val previousPubs: List<String> = previousKeys.map { Secp256k1.pubKeyXOnly(it).toHex() }
+
+    /** Alle eigenen öffentlichen Schlüssel (aktuell und frühere). */
+    val allPubs: Set<String> = (listOf(pubHex) + previousPubs).toSet()
+
+    /** Ursprünglicher Schlüssel: Lokale Daten und Gruppenmitgliedschaften hängen daran. */
+    val originalPub: String get() = previousPubs.lastOrNull() ?: pubHex
+
+    /** Privater Schlüssel zu einem eigenen öffentlichen Schlüssel, sonst null. */
+    fun keyFor(pub: String): ByteArray? =
+        if (pub == pubHex) privKey else previousPubs.indexOf(pub).takeIf { it >= 0 }?.let { previousKeys[it] }
+
+    /** Identität mit dem ursprünglichen Schlüssel (für Gruppen). Teilt sich die Schlüssel-Puffer mit dieser. */
+    fun original(): Identity = if (previousKeys.isEmpty()) this else Identity(previousKeys.last(), username)
 
     /**
      * Überschreibt den privaten Schlüssel im Speicher (N1), z. B. beim Abmelden. Danach ist die Identität
      * unbrauchbar: Signieren und Entschlüsseln schlagen fehl.
      */
-    fun wipe() = privKey.fill(0)
+    fun wipe() {
+        privKey.fill(0)
+        previousKeys.forEach { it.fill(0) }
+    }
 }
 
 /**
@@ -154,7 +181,7 @@ object KeyDerivation {
             key.fill(0)
             key = next
         }
-        return Identity(key, user)
+        return Identity(key, user, version)
     }
 
     /** Öffentliches Bundle zu den eigenen PreKeys (Signed PreKey vom Identity Key signiert). */

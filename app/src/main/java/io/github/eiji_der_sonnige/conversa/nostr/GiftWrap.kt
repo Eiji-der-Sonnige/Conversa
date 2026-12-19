@@ -37,6 +37,8 @@ object GiftWrap {
      * [FS_RESET] = Absender hat seinen Ratchet-State verloren und startet mit dieser Nachricht eine neue Session.
      */
     const val KIND_FS = 25052
+    /** Kontoumzug (H1): Tags "moved" = neue ID, "sig" = Signatur des neuen Schlüssels (siehe AccountMove). */
+    const val KIND_MOVED = 25074
     const val FS_OFF = "off"
     const val FS_RESET = "reset"
 

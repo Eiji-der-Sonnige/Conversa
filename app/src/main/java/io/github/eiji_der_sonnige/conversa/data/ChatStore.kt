@@ -126,6 +126,12 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
     private val _aliases = MutableStateFlow<Map<String, String>>(emptyMap())
     val aliases: StateFlow<Map<String, String>> = _aliases
 
+    /**
+     * Übernommene Kontoumzüge (H1): alte ID -> (neue ID, Zeitpunkt der Übernahme). Ältere Nachrichten der alten ID
+     * (z. B. bei der nächsten Synchronisierung erneut geladen) gehören in den Chat der neuen ID.
+     */
+    private val _moved = MutableStateFlow<Map<String, Pair<String, Long>>>(emptyMap())
+
     private val _groups = MutableStateFlow<Map<String, GroupEntry>>(emptyMap())
     val groups: StateFlow<Map<String, GroupEntry>> = _groups
     /** Gelöschte bzw. abgelehnte Gruppen: Kopien vom Netzwerk sollen sie nicht wiederherstellen. */
@@ -153,6 +159,11 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
             ?.associateBy { it.gid } ?: emptyMap()
         synchronized(deleted) { o.optJSONArray("deletedGroups")?.strings()?.let { deletedGroups.addAll(it) } }
         _aliases.value = o.optJSONObject("aliases")?.let { a -> a.keys().asSequence().associateWith { a.getString(it) } } ?: emptyMap()
+        _moved.value = o.optJSONObject("moved")?.let { mv ->
+            mv.keys().asSequence().mapNotNull { k ->
+                mv.optJSONObject(k)?.let { e -> k to (e.getString("to") to e.getLong("at")) }
+            }.toMap()
+        } ?: emptyMap()
         // Ab Version 2 gibt es „ungelesen“. Ältere Verläufe gelten als gelesen, sonst wäre alles plötzlich neu.
         val legacy = o.optInt("v", 1) < 2
         _contacts.value = o.optJSONArray("contacts")?.objects()
@@ -266,6 +277,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
             .put("totp", totpSecret ?: "")
             .put("blocked", JSONArray(_blocked.value.toList()))
             .put("aliases", JSONObject(_aliases.value as Map<*, *>))
+            .put("moved", movedJson())
             .put("groups", JSONArray().apply { _groups.value.values.forEach { put(it.toJson()) } })
             .put("deletedGroups", JSONArray().apply { synchronized(deleted) { deletedGroups.forEach { put(it) } } })
             .put("contacts", JSONArray().apply { _contacts.value.values.forEach { put(it.toJson()) } })
@@ -364,6 +376,81 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
         _messages.update { it - pub }
         _aliases.update { it - pub }
         scheduleSave(pub, meta = true)
+    }
+
+    /**
+     * Kontoumzug eines Kontakts übernommen (H1): Chat, lokaler Name und Kontakt wandern von [oldPub] zu [newPub].
+     * Nachrichten, die schon von der neuen ID kamen (z. B. als Anfrage), werden zusammengeführt.
+     */
+    fun moveChat(oldPub: String, newPub: String) {
+        val old = _contacts.value[oldPub] ?: return
+        _messages.update { all ->
+            val merged = (all[newPub].orEmpty() + all[oldPub].orEmpty().map { it.copy(peer = newPub) })
+                .distinctBy { it.id }.sortedBy { it.createdAt }
+            (all - oldPub).let { if (merged.isEmpty()) it else it + (newPub to merged) }
+        }
+        _aliases.update { a -> a[oldPub]?.let { (a - oldPub) + (newPub to it) } ?: a }
+        _contacts.update { (it - oldPub) + (newPub to Contact(newPub, old.name, accepted = true)) }
+        _moved.update { (it + (oldPub to (newPub to Event.now()))).entries.toList().takeLast(MAX_BLOCKED).associate { e -> e.key to e.value } }
+        synchronized(dirtyLock) {
+            dirtyPeers.add(oldPub)
+            dirtyPeers.add(newPub)
+        }
+        scheduleSave()
+    }
+
+    /** Übernommene Umzüge für das Konto-Event (gelten so auch auf weiteren Geräten). */
+    fun movedJson(): JSONObject = JSONObject().apply {
+        _moved.value.forEach { (old, v) -> put(old, JSONObject().put("to", v.first).put("at", v.second)) }
+    }
+
+    /**
+     * Übernimmt Umzüge von einem anderen Gerät (Konto-Event). Schon entstandene Anfragen der alten IDs (Nachrichten
+     * kamen vor dem Konto-Event an) werden in den Chat der neuen ID verschoben.
+     */
+    fun mergeMoved(o: JSONObject) {
+        val incoming = o.keys().asSequence().mapNotNull { k ->
+            val e = o.optJSONObject(k) ?: return@mapNotNull null
+            val to = e.optString("to")
+            if (!HEX64_RE.matches(k) || !HEX64_RE.matches(to) || k == to) null else k to (to to e.optLong("at"))
+        }.toMap()
+        val added = incoming.filterKeys { it !in _moved.value }
+        if (added.isEmpty()) return
+        _moved.update { (it + added).entries.toList().takeLast(MAX_BLOCKED).associate { e -> e.key to e.value } }
+        for (old in added.keys) {
+            val c = _contacts.value[old] ?: continue
+            if (c.accepted) continue // hier noch als Kontakt geführt: Entscheidung dieses Geräts nicht übergehen
+            val msgs = _messages.value[old].orEmpty()
+            val (move, keep) = msgs.partition { movedChat(old, it.createdAt) != null }
+            if (move.isEmpty()) continue
+            _messages.update { all ->
+                var next = all - old
+                if (keep.isNotEmpty()) next = next + (old to keep)
+                move.groupBy { movedChat(old, it.createdAt)!! }.forEach { (target, list) ->
+                    next = next + (target to (next[target].orEmpty() + list.map { it.copy(peer = target) })
+                        .distinctBy { it.id }.sortedBy { it.createdAt })
+                    synchronized(dirtyLock) { dirtyPeers.add(target) }
+                }
+                next
+            }
+            if (keep.isEmpty()) _contacts.update { it - old }
+            synchronized(dirtyLock) { dirtyPeers.add(old) }
+        }
+        scheduleSave()
+    }
+
+    /**
+     * Chat für Nachrichten einer alten ID nach übernommenem Umzug: nur für Nachrichten bis zur Übernahme. Folgt
+     * auch mehreren Umzügen hintereinander (A -> B -> C).
+     */
+    fun movedChat(pub: String, createdAt: Long): String? {
+        val moved = _moved.value
+        var current = pub
+        repeat(MAX_MOVE_HOPS) {
+            val to = moved[current]?.takeIf { createdAt <= it.second }?.first ?: return current.takeIf { it != pub }
+            current = to
+        }
+        return current.takeIf { it != pub }
     }
 
     private fun isDeleted(m: ChatMessage): Boolean =
@@ -470,5 +557,7 @@ class ChatStore(private val ctx: Context, owner: String, private val scope: Coro
         const val MAX_NAME = 64
         private const val MAX_DELETED_GROUPS = 1000
         private const val MAX_BLOCKED = 1000
+        private const val MAX_MOVE_HOPS = 8
+        private val HEX64_RE = Regex("^[0-9a-f]{64}$")
     }
 }

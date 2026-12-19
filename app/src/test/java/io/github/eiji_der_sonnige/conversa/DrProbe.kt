@@ -1,5 +1,6 @@
 package io.github.eiji_der_sonnige.conversa
 
+import io.github.eiji_der_sonnige.conversa.crypto.AccountMove
 import io.github.eiji_der_sonnige.conversa.crypto.DoubleRatchet
 import io.github.eiji_der_sonnige.conversa.crypto.Npub
 import io.github.eiji_der_sonnige.conversa.crypto.PreKeyBundle
@@ -35,6 +36,10 @@ import java.util.concurrent.TimeUnit
  *    vom Einladenden weitergeleitet), Fälschung eines Nicht-Admins, Einladung ohne Kette wie von App-Version 1.4.x.
  *    Erwartet: „M7-ok“ und „M7-fwd“ erscheinen in der App, die anderen nicht.
  *  - grpcheck: liest an C gesendete Gruppenzustände und prüft die mitgeschickte Kette (A als einladender Admin)
+ *  - move: B meldet A einen Kontoumzug auf B2 (H1); movesend: sendet -Pdr.text als B2 (NIP-44)
+ *  - move2 / move3: weitere Umzüge B2 -> B3 bzw. B3 -> B4 (z. B. um die Übernahme erneut zu prüfen)
+ *  - movesend mit -Pdr.as=b3 usw.: sendet als dieser Schlüssel (Standard b2)
+ *  - recv zeigt auch Umzugsmeldungen von A samt Prüfung der Signatur; -Pdr.as=b2 liest als B2 (nur NIP-44)
  * Der Ratchet-State von B liegt in app/build/dr-probe/.
  */
 class DrProbe {
@@ -60,8 +65,48 @@ class DrProbe {
             "grpadmin" -> groupMakeAdmin(peerHex())
             "rmsetup" -> removalSetup(peerHex())
             "rmforge", "rmreal" -> removalNotice(phase, peerHex())
+            "move" -> announceMove(peerHex())
+            "move2", "move3" -> {
+                val (from, to) = if (phase == "move2") key("b2") to key("b3") else key("b3") to key("b4")
+                val tags = listOf(listOf("p", peerHex()), listOf("moved", pubOf(to)), listOf("sig", AccountMove.sign(to, pubOf(from))))
+                publish(GiftWrap.wrap(GiftWrap.rumor(pubOf(from), GiftWrap.KIND_MOVED, tags, ""), from, peerHex()))
+                println("PROBE Umzug gemeldet: ${Npub.encode(pubOf(from))} -> ${Npub.encode(pubOf(to))}")
+            }
+            "movesend" -> {
+                val b2 = key(System.getProperty("dr.as").orEmpty().ifEmpty { "b2" })
+                val text = System.getProperty("dr.text").orEmpty().ifEmpty { "probe-b2" }
+                publish(GiftWrap.wrap(GiftWrap.rumor(pubOf(b2), GiftWrap.KIND_CHAT, listOf(listOf("p", peerHex())), text), b2, peerHex()))
+                println("PROBE gesendet als B2 (${Npub.encode(pubOf(b2))}): $text")
+            }
             else -> error("Unbekannte Phase $phase")
         }
+    }
+
+    // ------------------------------------------------------------------ Kontoumzug (H1)
+
+    /** Wie recv, aber für einen beliebigen Schlüssel und nur NIP-44 (z. B. B2 nach dem Umzug). */
+    private fun recvLegacy(priv: ByteArray, peer: String) {
+        val me = pubOf(priv)
+        val wraps = query(JSONObject().put("kinds", JSONArray().put(GiftWrap.KIND_WRAP))
+            .put("#p", JSONArray().put(me)).put("since", Event.now() - 3 * 24 * 3600))
+        for (w in wraps) {
+            val seal = GiftWrap.openSeal(w, priv) ?: continue
+            val r = GiftWrap.openLegacy(seal, priv) ?: continue
+            if (seal.pubkey != peer && r.kind != GiftWrap.KIND_MOVED) continue
+            println("PROBE an ${Npub.encode(me).take(16)} von ${Npub.encode(seal.pubkey).take(16)} kind=${r.kind}: ${r.content}")
+            if (r.kind == GiftWrap.KIND_MOVED) {
+                val to = r.tag("moved").orEmpty()
+                println("PROBE UMZUG von ${Npub.encode(r.pubkey)} nach ${Npub.encode(to)} gültig=${AccountMove.verify(r.pubkey, to, r.tag("sig").orEmpty())}")
+            }
+        }
+        println("PROBE ${wraps.size} Wraps an ${Npub.encode(me)}")
+    }
+
+    private fun announceMove(peer: String) {
+        val b2 = key("b2")
+        val tags = listOf(listOf("p", peer), listOf("moved", pubOf(b2)), listOf("sig", AccountMove.sign(b2, bPub)))
+        publish(GiftWrap.wrap(GiftWrap.rumor(bPub, GiftWrap.KIND_MOVED, tags, ""), bPriv, peer))
+        println("PROBE Umzug gemeldet: B -> B2 ${Npub.encode(pubOf(b2))}")
     }
 
     // ------------------------------------------------------------------ Gruppen (M7)
@@ -233,6 +278,7 @@ class DrProbe {
     }
 
     private fun recv(peer: String) {
+        if (System.getProperty("dr.as") == "b2") return recvLegacy(key("b2"), peer)
         val state = loadState()
         val wraps = query(JSONObject().put("kinds", JSONArray().put(GiftWrap.KIND_WRAP))
             .put("#p", JSONArray().put(bPub)).put("since", Event.now() - 3 * 24 * 3600))
@@ -241,7 +287,13 @@ class DrProbe {
             val seal = GiftWrap.openSeal(w, bPriv) ?: continue
             if (seal.pubkey != peer) continue
             val dr = GiftWrap.parseDrSeal(seal)
-            val rumor = if (dr == null) GiftWrap.openLegacy(seal, bPriv)?.also { println("PROBE LEGACY kind=${it.kind}: ${it.content}") }
+            val rumor = if (dr == null) GiftWrap.openLegacy(seal, bPriv)?.also {
+                    println("PROBE LEGACY kind=${it.kind}: ${it.content}")
+                    if (it.kind == GiftWrap.KIND_MOVED) {
+                        val to = it.tag("moved").orEmpty()
+                        println("PROBE UMZUG von ${Npub.encode(it.pubkey)} nach ${Npub.encode(to)} gültig=${AccountMove.verify(it.pubkey, to, it.tag("sig").orEmpty())}")
+                    }
+                }
                 else state?.let { st -> GiftWrap.openDr(seal, dr, st) }?.also { println("PROBE DR kind=${it.kind}: ${it.content}") }
                     ?: run { println("PROBE DR (nicht lesbar ohne Session)"); null }
             if (rumor != null) n++

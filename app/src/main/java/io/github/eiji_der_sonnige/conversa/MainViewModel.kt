@@ -12,6 +12,9 @@ import io.github.eiji_der_sonnige.conversa.core.Session
 import io.github.eiji_der_sonnige.conversa.crypto.Identity
 import io.github.eiji_der_sonnige.conversa.crypto.KeyDerivation
 import io.github.eiji_der_sonnige.conversa.crypto.Npub
+import io.github.eiji_der_sonnige.conversa.crypto.Secp256k1
+import io.github.eiji_der_sonnige.conversa.crypto.hexToBytes
+import io.github.eiji_der_sonnige.conversa.data.strings
 import io.github.eiji_der_sonnige.conversa.crypto.Totp
 import io.github.eiji_der_sonnige.conversa.data.AppSettings
 import io.github.eiji_der_sonnige.conversa.data.AuthLimits
@@ -146,6 +149,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } finally {
                     password.fill('\u0000')
                 }
+                // Kontoumzug (H1): Mit den alten Zugangsdaten nicht mehr anmelden, sondern auf die neue ID hinweisen.
+                if (account?.has("movedTo") == true) {
+                    withContext(Dispatchers.IO) { Session.stop() }
+                    _screen.value = Screen.Login
+                    _error.value = ctx.getString(R.string.err_account_moved)
+                    return@launch
+                }
                 // Sicherheitsfund H1: Ein Tippfehler im Passwort (bzw. falscher Benutzername) ergibt einen anderen
                 // Schlüssel und damit ein leeres „Konto“. Statt still eine leere Sitzung anzulegen, eindeutig melden.
                 if (!newAccount && account == null) {
@@ -195,15 +205,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val v1 = withContext(Dispatchers.Default) { KeyDerivation.derive(user, password, KdfVersion.V1) }
         val m1 = withContext(Dispatchers.IO) { startMessenger(v1) }
         val acc1 = withContext(Dispatchers.IO) { m1.fetchAccount() }
-        if (acc1 != null) return Triple(v1, m1, acc1)
+        if (acc1 != null) return withPrevious(v1, m1, acc1)
         val v2 = withContext(Dispatchers.Default) { KeyDerivation.derive(user, password, KdfVersion.V2) }
         val m2 = withContext(Dispatchers.IO) { startMessenger(v2) }
         val acc2 = withContext(Dispatchers.IO) { m2.fetchAccount() }
         // Den nicht gewählten Schlüssel überschreiben (N1); sein Messenger ist bereits beendet.
-        if (acc2 != null || newAccount) return Triple(v2, m2, acc2).also { v1.wipe() }
+        if (acc2 != null || newAccount) return withPrevious(v2, m2, acc2).also { v1.wipe() }
         val m = withContext(Dispatchers.IO) { startMessenger(v1) }
         v2.wipe()
         return Triple(v1, m, null)
+    }
+
+    /**
+     * Nach einem Kontoumzug stehen die früheren Schlüssel verschlüsselt im Konto-Event. Mit ihnen kommen Nachrichten
+     * an die alte ID weiter an, und Gruppen funktionieren. Dann den Messenger mit allen Schlüsseln neu starten.
+     */
+    private suspend fun withPrevious(id: Identity, m: Messenger, acc: JSONObject?): Triple<Identity, Messenger, JSONObject?> {
+        val prev = acc?.optJSONArray("prev")?.strings().orEmpty()
+            .filter { Regex("^[0-9a-f]{64}$").matches(it) }.map { it.hexToBytes() }.filter { Secp256k1.isValidPrivKey(it) }
+        if (prev.isEmpty()) return Triple(id, m, acc)
+        val full = Identity(id.privKey, id.username, id.kdf, prev)
+        return Triple(full, withContext(Dispatchers.IO) { startMessenger(full) }, acc)
+    }
+
+    /**
+     * Kontoumzug auf eine neue ID (H1): gleicher Benutzername, neues Passwort, stärkere Schlüsselableitung. Die
+     * Passwort-Puffer werden in jedem Fall geleert. [onDone] meldet, ob der Umzug geklappt hat.
+     */
+    fun migrateAccount(newPassword: CharArray, confirm: CharArray, onDone: (Boolean) -> Unit) {
+        fun wipe() {
+            newPassword.fill('\u0000')
+            confirm.fill('\u0000')
+        }
+        val m = _messenger.value ?: return wipe()
+        if (_busy.value) return wipe()
+        val user = m.identity.username
+        KeyDerivation.passwordProblem(newPassword, user)?.let { _error.value = ctx.getString(it); return wipe() }
+        if (!newPassword.contentEquals(confirm)) {
+            _error.value = ctx.getString(R.string.err_pw_mismatch)
+            return wipe()
+        }
+        confirm.fill('\u0000')
+        _busy.value = true
+        viewModelScope.launch {
+            try {
+                val newId = try {
+                    withContext(Dispatchers.Default) { KeyDerivation.derive(user, newPassword, KdfVersion.V2) }
+                } finally {
+                    newPassword.fill('\u0000')
+                }
+                if (newId.pubHex in m.identity.allPubs) {
+                    newId.wipe()
+                    _error.value = ctx.getString(R.string.err_move_same)
+                    return@launch onDone(false)
+                }
+                if (withContext(Dispatchers.IO) { m.fetchAccount(newId) } != null) {
+                    newId.wipe()
+                    _error.value = ctx.getString(R.string.err_move_exists)
+                    return@launch onDone(false)
+                }
+                val moved = m.migrateTo(newId)
+                withContext(Dispatchers.IO) {
+                    Session.save(ctx, moved)
+                    startMessenger(moved)
+                }
+                _error.value = ctx.getString(R.string.move_ok)
+                onDone(true)
+            } catch (e: Exception) {
+                _error.value = ctx.getString(R.string.err_move, e.message ?: "")
+                onDone(false)
+            } finally {
+                _busy.value = false
+            }
+        }
     }
 
     private suspend fun finishLogin(identity: Identity) {

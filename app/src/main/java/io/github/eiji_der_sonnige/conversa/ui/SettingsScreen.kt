@@ -74,6 +74,7 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
     var disable2fa by remember { mutableStateOf(false) }
     var explainBackground by remember { mutableStateOf(false) }
     var explainFs by remember { mutableStateOf(false) }
+    var moveAccount by remember { mutableStateOf(false) }
 
     BackHandler { vm.navigate(Screen.Chats) }
 
@@ -97,6 +98,27 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
                 }
                 Text(m.identity.npub, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton({ copyToClipboard(ctx, "Conversa-ID", m.identity.npub) }) { Text(stringResource(R.string.copy_id)) }
+            }
+
+            Section(stringResource(R.string.account_security)) {
+                val kdf = m.identity.kdf
+                val moved = m.identity.previousKeys.isNotEmpty()
+                Text(
+                    when {
+                        moved -> stringResource(R.string.move_done)
+                        kdf == io.github.eiji_der_sonnige.conversa.crypto.KdfVersion.V1 -> stringResource(R.string.move_recommended)
+                        kdf == io.github.eiji_der_sonnige.conversa.crypto.KdfVersion.V2 -> stringResource(R.string.move_v2)
+                        else -> stringResource(R.string.move_unknown)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (!moved && kdf == io.github.eiji_der_sonnige.conversa.crypto.KdfVersion.V1)
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
+                if (!moved && kdf == io.github.eiji_der_sonnige.conversa.crypto.KdfVersion.V1) {
+                    Button({ moveAccount = true }) { Text(stringResource(R.string.move_button)) }
+                } else {
+                    OutlinedButton({ moveAccount = true }) { Text(stringResource(R.string.move_button)) }
+                }
             }
 
             Section(stringResource(R.string.twofa)) {
@@ -199,6 +221,7 @@ fun SettingsScreen(vm: MainViewModel, m: Messenger) {
         }
     }
 
+    if (moveAccount) MoveAccountDialog(vm, m.identity.username) { moveAccount = false }
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },

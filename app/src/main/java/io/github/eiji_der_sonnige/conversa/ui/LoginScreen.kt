@@ -160,10 +160,10 @@ fun LoginScreen(vm: MainViewModel) {
 }
 
 /** Inhalt als CharArray, ohne einen String zu erzeugen. Der Empfänger muss das Array danach leeren. */
-private fun TextFieldState.toCharArray(): CharArray = text.let { t -> CharArray(t.length) { t[it] } }
+internal fun TextFieldState.toCharArray(): CharArray = text.let { t -> CharArray(t.length) { t[it] } }
 
 /** Passwortprüfung auf einer Kopie, die gleich wieder geleert wird. */
-private fun passwordProblem(state: TextFieldState, user: String): Int? {
+internal fun passwordProblem(state: TextFieldState, user: String): Int? {
     val chars = state.toCharArray()
     return try { KeyDerivation.passwordProblem(chars, user) } finally { chars.fill('\u0000') }
 }

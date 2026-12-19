@@ -10,6 +10,7 @@ import android.os.PowerManager
 import io.github.eiji_der_sonnige.conversa.call.CallManager
 import io.github.eiji_der_sonnige.conversa.call.CallState
 import io.github.eiji_der_sonnige.conversa.crypto.DoubleRatchet
+import io.github.eiji_der_sonnige.conversa.crypto.AccountMove
 import io.github.eiji_der_sonnige.conversa.crypto.Identity
 import io.github.eiji_der_sonnige.conversa.crypto.KeyDerivation
 import io.github.eiji_der_sonnige.conversa.crypto.PreKeyBundle
@@ -88,11 +89,13 @@ class Messenger(
         .build()
 
     val relays = RelayPool(scope, http)
-    val store = ChatStore(ctx, identity.pubHex, scope)
+    // Lokale Daten hängen am ursprünglichen Schlüssel: Nach einem Kontoumzug bleibt der Verlauf erhalten.
+    val store = ChatStore(ctx, identity.originalPub, scope)
     val media = MediaService(ctx, http) { settings.blossomServers }
     val calls = CallManager(ctx, scope, ::iceConfig) { peer, payload -> sendSignal(peer, payload) }
+    // Gruppenmitgliedschaften laufen über den ursprünglichen Schlüssel (nach einem Kontoumzug der frühere).
     val groups = GroupService(
-        ctx, identity, store,
+        ctx, identity.original(), store,
         publish = { rumor, to, chatKey, msgId -> publishRumor(rumor, to, chatKey, msgId) },
         toMessage = ::toMessage,
         addIncoming = ::addIncoming,
@@ -161,6 +164,9 @@ class Messenger(
      * ohne das Senden auf das Netzwerk warten zu lassen).
      */
     private fun wrapFor(rumor: Event, peer: String, expiration: Long? = null): Event {
+        // Rumors einer früheren ID (Gruppen nach einem Kontoumzug): mit deren Schlüssel und immer per NIP-44.
+        val author = identity.keyFor(rumor.pubkey) ?: identity.privKey
+        if (author !== identity.privKey) return GiftWrap.wrap(rumor, author, peer, expiration)
         if (settings.forwardSecrecy && peer != identity.pubHex) {
             synchronized(ratchetLock(peer)) {
                 loadState(peer)?.let { state ->
@@ -388,14 +394,15 @@ class Messenger(
         }
 
     /** Undurchsichtiger d-Tag: verrät niemandem, dass das Konto Conversa nutzt. */
-    private val accountTag: String = sha256(identity.privKey, "conversa-account".toByteArray()).toHex().take(32)
+    private fun accountTag(priv: ByteArray): String = sha256(priv, "conversa-account".toByteArray()).toHex().take(32)
 
     private fun inboxFilter(): JSONObject {
         // Gift Wraps tragen absichtlich einen um bis zu 2 Tage zurückdatierten Zeitstempel -> 3 Tage Puffer.
         val since = if (store.lastSync == 0L) 0L else store.lastSync - 3 * 24 * 3600
         return JSONObject()
             .put("kinds", JSONArray().put(GiftWrap.KIND_WRAP))
-            .put("#p", JSONArray().put(identity.pubHex))
+            // Nach einem Kontoumzug auch an frühere IDs (Kontakte, die den Umzug noch nicht übernommen haben)
+            .put("#p", JSONArray(identity.allPubs.toList()))
             .apply { if (since > 0) put("since", since) else put("limit", 2000) }
     }
 
@@ -524,15 +531,18 @@ class Messenger(
      * nicht im Gift Wrap, dessen Schlüssel ein Einmal-Schlüssel ist.
      */
     private fun handleWrap(wrap: Event) {
-        val seal = GiftWrap.openSeal(wrap, identity.privKey) ?: return
+        val myKey = wrap.tag("p")?.let { identity.keyFor(it) } ?: identity.privKey
+        val seal = GiftWrap.openSeal(wrap, myKey) ?: return
         val sender = seal.pubkey
         val dr = GiftWrap.parseDrSeal(seal)
         if (dr == null) {
-            GiftWrap.openLegacy(seal, identity.privKey)?.let { handleRumor(it, sender, viaRatchet = false) }
+            GiftWrap.openLegacy(seal, myKey)?.let { handleRumor(it, sender, viaRatchet = false) }
             return
         }
+        // Frühere IDs (Kontoumzug) haben keine Ratchet-Sessions mehr.
+        if (myKey !== identity.privKey) return
         // Eigene Kopien sind immer NIP-44; Blockierte bekommen keine Session (und verbrauchen keine PreKeys).
-        if (sender == identity.pubHex || store.isBlocked(sender)) return
+        if (sender in identity.allPubs || store.isBlocked(sender)) return
         val rumor = synchronized(ratchetLock(sender)) { openDrLocked(seal, dr, sender) }
         if (rumor == null) {
             onUndecryptableDr(sender)
@@ -547,7 +557,7 @@ class Messenger(
     }
 
     private fun handleRumor(r: Event, sender: String, viaRatchet: Boolean) {
-        val fromMe = sender == identity.pubHex
+        val fromMe = sender in identity.allPubs
         if (r.kind == GiftWrap.KIND_FS) {
             // Nur per Double Ratchet gültig. "reset" braucht nichts weiter: Die Nachricht hat die Session gestartet.
             if (viaRatchet && !fromMe && r.content == GiftWrap.FS_OFF) dropSession(sender)
@@ -557,7 +567,10 @@ class Messenger(
             groups.onRumor(r, sender, fromMe, gid)
             return
         }
-        val peer = if (fromMe) r.tagValues("p").firstOrNull { it != identity.pubHex } ?: return else sender
+        val rawPeer = if (fromMe) r.tagValues("p").firstOrNull { it !in identity.allPubs } ?: return else sender
+        // Kontakt ist umgezogen (übernommen): Ältere Nachrichten der alten ID gehören in den neuen Chat. Spätere
+        // Nachrichten der alten ID bleiben bewusst eine Anfrage (der alte Schlüssel könnte geknackt sein).
+        val peer = store.movedChat(rawPeer, r.createdAt) ?: rawPeer
         if (store.isBlocked(peer)) return // auch eigene, synchronisierte Kopien (Chat bleibt weg)
         val isMessage = r.kind == GiftWrap.KIND_CHAT || r.kind == GiftWrap.KIND_FILE
         val known = store.contacts.value[peer]
@@ -591,6 +604,7 @@ class Messenger(
                     removed.media?.let { media.deleteCached(it) }
                 }
             }
+            GiftWrap.KIND_MOVED -> if (!fromMe) onContactMoved(peer, r)
             GiftWrap.KIND_RECEIPT -> {
                 if (fromMe) return
                 r.tagValues("e").filter { HEX64.matches(it) }.take(MAX_IDS_PER_EVENT).forEach { id ->
@@ -600,6 +614,38 @@ class Messenger(
                 }
             }
         }
+    }
+
+    /**
+     * Ein Kontakt meldet einen Kontoumzug (H1). Nur angenommene Kontakte, nur mit gültiger Signatur der neuen ID.
+     * Übernommen wird erst nach Bestätigung im Chat: Wer den alten Schlüssel geknackt hat, könnte sonst Kontakte
+     * still auf eine eigene ID umlenken.
+     */
+    private fun onContactMoved(peer: String, r: Event) {
+        val c = store.contacts.value[peer] ?: return
+        if (!c.accepted) return
+        val newPub = r.tag("moved") ?: return
+        val sig = r.tag("sig") ?: return
+        if (newPub in identity.allPubs || store.isBlocked(newPub)) return
+        if (!AccountMove.verify(peer, newPub, sig)) return
+        if (c.movedTo == newPub) return
+        store.upsertContact(c.copy(movedTo = newPub))
+        scheduleAccountPublish()
+        Notifier.newMessage(ctx, peer)
+    }
+
+    /** Umzug eines Kontakts übernehmen: Chat und Name wandern zur neuen ID. */
+    fun acceptMove(oldPub: String): String? {
+        val newPub = store.contacts.value[oldPub]?.movedTo?.takeIf { it.isNotEmpty() } ?: return null
+        dropSession(oldPub)
+        store.moveChat(oldPub, newPub)
+        scheduleAccountPublish()
+        return newPub
+    }
+
+    fun ignoreMove(oldPub: String) {
+        store.contacts.value[oldPub]?.let { store.upsertContact(it.copy(movedTo = "")) }
+        scheduleAccountPublish()
     }
 
     /** Text- oder Dateinachricht aus einem Rumor (Kind 14/15); prüft die vom Absender gelieferten Mediendaten. */
@@ -666,7 +712,7 @@ class Messenger(
      */
     private fun publishRumor(rumor: Event, recipients: List<String>, chatKey: String, msgId: String?) {
         val toPeers = recipients.map { wrapFor(rumor, it) }
-        val toSelf = GiftWrap.wrap(rumor, identity.privKey, identity.pubHex)
+        val toSelf = GiftWrap.wrap(rumor, identity.keyFor(rumor.pubkey) ?: identity.privKey, identity.pubHex)
         if (msgId != null) outbox[msgId] = toPeers + toSelf
         publishWraps(chatKey, msgId, toPeers, toSelf)
     }
@@ -875,19 +921,19 @@ class Messenger(
      * Flugmodus die 2FA überspringen und „Konto erstellen“ das bestehende Konto (Kontakte, 2FA)
      * mit einem leeren Konto überschreiben.
      */
-    suspend fun fetchAccount(): JSONObject? {
+    suspend fun fetchAccount(id: Identity = identity): JSONObject? {
         val filter = JSONObject()
             .put("kinds", JSONArray().put(30078))
-            .put("authors", JSONArray().put(identity.pubHex))
-            .put("#d", JSONArray().put(accountTag))
+            .put("authors", JSONArray().put(id.pubHex))
+            .put("#d", JSONArray().put(accountTag(id.privKey)))
         val res = relays.queryWithEose(listOf(filter), timeoutMs = 12_000)
         if (res.eoseCount == 0) {
             throw IOException(ctx.getString(R.string.err_no_relay_answer))
         }
-        val latest = res.events.filter { it.pubkey == identity.pubHex }.maxByOrNull { it.createdAt }
+        val latest = res.events.filter { it.pubkey == id.pubHex }.maxByOrNull { it.createdAt }
             ?: return null
         return try {
-            val selfKey = Nip44.conversationKey(identity.privKey, identity.pubHex.hexToBytes())
+            val selfKey = Nip44.conversationKey(id.privKey, id.pubHex.hexToBytes())
             JSONObject(Nip44.decrypt(latest.content, selfKey))
         } catch (e: Exception) {
             throw IOException(ctx.getString(R.string.err_account_data))
@@ -903,6 +949,7 @@ class Messenger(
         }
         acc.optJSONArray("groups")?.strings()?.let { groups.markAcceptedElsewhere(it) }
         acc.optJSONArray("blocked")?.strings()?.filter { HEX64.matches(it) }?.let { store.mergeBlocked(it) }
+        acc.optJSONObject("moved")?.let { store.mergeMoved(it) }
         val totp = acc.optString("totp").takeIf { it.isNotEmpty() }
         store.setTotp(totp)
         _totpSecret.value = totp
@@ -919,18 +966,55 @@ class Messenger(
         }
     }
 
-    fun publishAccount() {
-        val acc = JSONObject()
-            .put("v", 1)
-            .put("totp", store.totpSecret ?: "")
-            .put("contacts", JSONArray().apply {
-                store.contacts.value.values.filter { it.accepted }.forEach { put(it.toJson()) }
-            })
-            .put("blocked", JSONArray(store.blocked.value.toList()))
-            .put("groups", JSONArray(groups.acceptedGroups()))
-        val selfKey = Nip44.conversationKey(identity.privKey, identity.pubHex.hexToBytes())
-        val ev = Event.sign(identity.privKey, 30078, listOf(listOf("d", accountTag)), Nip44.encrypt(acc.toString(), selfKey))
+    fun publishAccount() = publishAccountAs(identity, accountJson(identity.previousKeys))
+
+    /**
+     * Konto-Daten. [previous]: frühere Schlüssel nach einem Kontoumzug – nur verschlüsselt für die eigene ID, damit
+     * ein neues Gerät auch Nachrichten an die alte ID und Gruppen weiter lesen kann.
+     */
+    private fun accountJson(previous: List<ByteArray>): JSONObject = JSONObject()
+        .put("v", 1)
+        .put("totp", store.totpSecret ?: "")
+        .put("contacts", JSONArray().apply {
+            store.contacts.value.values.filter { it.accepted }.forEach { put(it.toJson()) }
+        })
+        .put("blocked", JSONArray(store.blocked.value.toList()))
+        .put("groups", JSONArray(groups.acceptedGroups()))
+        .put("moved", store.movedJson())
+        .apply { if (previous.isNotEmpty()) put("prev", JSONArray(previous.map { it.toHex() })) }
+
+    private fun publishAccountAs(id: Identity, acc: JSONObject) {
+        val selfKey = Nip44.conversationKey(id.privKey, id.pubHex.hexToBytes())
+        val ev = Event.sign(id.privKey, 30078, listOf(listOf("d", accountTag(id.privKey))), Nip44.encrypt(acc.toString(), selfKey))
         relays.publish(ev)
+    }
+
+    /**
+     * Kontoumzug auf eine neue ID (H1 für Konten mit alter Schlüsselableitung bzw. schwachem Passwort):
+     *  1. Forward Secrecy zurückziehen – die Sessions gehören zur alten ID.
+     *  2. Allen angenommenen Kontakten die neue ID melden (signiert von alter und neuer ID).
+     *  3. Konto-Event der neuen ID mit den Kontakten und den früheren Schlüsseln veröffentlichen.
+     *  4. Im Konto-Event der alten ID den Umzug vermerken: Eine Anmeldung mit den alten Zugangsdaten weist darauf hin.
+     * Liefert die neue Identität samt früheren Schlüsseln; damit startet der Aufrufer einen neuen Messenger.
+     */
+    suspend fun migrateTo(newId: Identity): Identity = withContext(Dispatchers.IO) {
+        require(newId.pubHex !in identity.allPubs) { "Neue ID gleicht der alten" }
+        if (settings.forwardSecrecy || RatchetStore.peers(ctx).isNotEmpty()) {
+            withdrawForwardSecrecy()
+            RatchetStore.peers(ctx).forEach { dropSession(it) }
+        }
+        val sig = AccountMove.sign(newId.privKey, identity.pubHex)
+        store.contacts.value.values
+            .filter { it.accepted && !isGroupChat(it.pubHex) && !store.isBlocked(it.pubHex) }
+            .forEach { c ->
+                val tags = listOf(listOf("p", c.pubHex), listOf("moved", newId.pubHex), listOf("sig", sig))
+                relays.publish(GiftWrap.wrap(GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_MOVED, tags, ""), identity.privKey, c.pubHex))
+            }
+        val moved = Identity(newId.privKey, newId.username, newId.kdf, listOf(identity.privKey) + identity.previousKeys)
+        publishAccountAs(moved, accountJson(moved.previousKeys))
+        publishAccountAs(identity, accountJson(emptyList()).put("movedTo", newId.pubHex))
+        delay(3_000) // Relays Zeit zum Senden geben, bevor der Messenger neu startet
+        moved
     }
 
     fun setTotp(secret: String?) {

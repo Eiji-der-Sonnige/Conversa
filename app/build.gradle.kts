@@ -94,6 +94,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("dr.probe", providers.gradleProperty("dr.probe").getOrElse("false"))
     systemProperty("dr.peer", providers.gradleProperty("dr.peer").getOrElse(""))
     systemProperty("dr.text", providers.gradleProperty("dr.text").getOrElse(""))
+    systemProperty("dr.as", providers.gradleProperty("dr.as").getOrElse(""))
     testLogging { showStandardStreams = true }
 }
 

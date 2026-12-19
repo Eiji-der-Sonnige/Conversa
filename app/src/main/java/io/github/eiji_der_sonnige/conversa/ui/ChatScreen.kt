@@ -287,6 +287,20 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
         }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
+            if (contact != null && contact.accepted && contact.movedTo.isNotEmpty()) {
+                // Kontoumzug des Kontakts (H1): erst nach Bestätigung übernehmen.
+                Card(Modifier.fillMaxWidth().padding(8.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.contact_moved, contact.name, Npub.short(contact.movedTo)))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button({ m.acceptMove(peer)?.let { vm.navigate(Screen.Chat(it)) } }) {
+                                Text(stringResource(R.string.move_accept))
+                            }
+                            OutlinedButton({ m.ignoreMove(peer) }) { Text(stringResource(R.string.move_ignore)) }
+                        }
+                    }
+                }
+            }
             if (contact != null && !contact.accepted) {
                 Card(Modifier.fillMaxWidth().padding(8.dp)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

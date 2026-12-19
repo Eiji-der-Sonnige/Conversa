@@ -113,11 +113,21 @@ data class ChatMessage(
     }
 }
 
-data class Contact(val pubHex: String, val name: String, val accepted: Boolean = true) {
+data class Contact(
+    val pubHex: String,
+    val name: String,
+    val accepted: Boolean = true,
+    /** Kontakt hat einen Umzug auf diese neue ID gemeldet (geprüft), noch nicht übernommen. Leer = nein. */
+    val movedTo: String = "",
+) {
     fun toJson(): JSONObject = JSONObject().put("pub", pubHex).put("name", name).put("ok", accepted)
+        .apply { if (movedTo.isNotEmpty()) put("moved", movedTo) }
 
     companion object {
-        fun fromJson(o: JSONObject) = Contact(o.getString("pub"), o.getString("name"), o.optBoolean("ok", true))
+        fun fromJson(o: JSONObject) = Contact(o.getString("pub"), o.getString("name"), o.optBoolean("ok", true),
+            o.optString("moved").takeIf { HEX64_RE.matches(it) }.orEmpty())
+
+        private val HEX64_RE = Regex("^[0-9a-f]{64}$")
     }
 }
 

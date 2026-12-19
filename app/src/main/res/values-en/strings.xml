@@ -316,4 +316,22 @@
     <string name="you">You</string>
     <string name="your_id">Your contact ID</string>
     <string name="your_id_text">Share this ID so others can add you. It reveals nothing about you.</string>
+    <string name="err_account_moved">This account has moved to a new ID. Log in with your new password.</string>
+    <string name="account_security">Account security</string>
+    <string name="move_recommended">Your account was created before version 1.4 and uses the older, weaker key derivation. Anyone who knows your ID can try passwords offline. Recommendation: move to a new ID with a new, strong password.</string>
+    <string name="move_v2">Your account uses the stronger key derivation (since 1.4). Moving is only worth it if your password is weak or has become known.</string>
+    <string name="move_unknown">Accounts from before version 1.4 use a weaker key derivation. If your account was created back then or your password is weak, move to a new ID with a new password. After your next login the app shows here which method your account uses.</string>
+    <string name="move_done">Your account has moved. Messages to your previous ID still arrive, groups keep using the previous ID.</string>
+    <string name="move_button">Move to a new ID</string>
+    <string name="move_title">Move to a new ID</string>
+    <string name="move_text">You get a new ID: same username, new password, stronger key derivation. Your contacts receive a message and confirm the move in their chat. History, contacts and settings are kept, messages to your old ID still arrive. Groups keep using the old ID – ask to be invited again there for full protection. Afterwards log in with the new password on all devices; the old one shows a notice. Forward secrecy starts over with all contacts.</string>
+    <string name="new_password">New password</string>
+    <string name="move_confirm">Move</string>
+    <string name="move_ok">Move complete. Your new ID is shown in the settings.</string>
+    <string name="err_move_same">The new password gives the same ID. Choose another one.</string>
+    <string name="err_move_exists">An account with this password already exists. Choose another one.</string>
+    <string name="err_move">Move failed: %1$s</string>
+    <string name="contact_moved">%1$s has moved to a new ID (%2$s). Accept the contact? Best confirm it another way first, e.g. in person.</string>
+    <string name="move_accept">Accept</string>
+    <string name="move_ignore">Ignore</string>
 </resources>

@@ -2,6 +2,7 @@ package io.github.eiji_der_sonnige.conversa.core
 
 import android.content.Context
 import io.github.eiji_der_sonnige.conversa.crypto.Identity
+import io.github.eiji_der_sonnige.conversa.crypto.KdfVersion
 import io.github.eiji_der_sonnige.conversa.crypto.Vault
 import io.github.eiji_der_sonnige.conversa.crypto.VaultLockedException
 import io.github.eiji_der_sonnige.conversa.crypto.hexToBytes
@@ -19,13 +20,15 @@ import kotlinx.coroutines.flow.StateFlow
  */
 object Session {
     /**
-     * Gespeicherte Sitzung: Version (1 Byte) + privater Schlüssel (32 Byte) + Benutzername (UTF-8). Binär statt
-     * JSON, damit der Schlüssel nie als (nicht überschreibbarer) Hex-String im Speicher liegt (N1).
+     * Gespeicherte Sitzung, binär statt JSON, damit der Schlüssel nie als (nicht überschreibbarer) Hex-String im
+     * Speicher liegt (N1). Format 2: Version, Schlüsselableitung (0 = unbekannt, 1 = V1, 2 = V2), Anzahl früherer
+     * Schlüssel n, privater Schlüssel (32 Byte), n frühere Schlüssel (je 32 Byte, Kontoumzug), Benutzername (UTF-8).
+     * Format 1 (nur Vorabversion): Version, Schlüssel, Benutzername.
      */
     const val FILE = "session.bin"
     /** Format bis 1.4.x: JSON mit dem Schlüssel als Hex-String. Wird beim ersten Lesen umgestellt. */
     private const val LEGACY_FILE = "session.json"
-    private const val FORMAT = 1
+    private const val FORMAT = 2
     private const val TAG = "Session"
 
     private val _messenger = MutableStateFlow<Messenger?>(null)
@@ -42,10 +45,14 @@ object Session {
     /** Speichert die Sitzung nach erfolgreicher Anmeldung. */
     fun save(ctx: Context, identity: Identity) {
         val user = identity.username.toByteArray(Charsets.UTF_8)
-        val data = ByteArray(1 + 32 + user.size)
+        val prev = identity.previousKeys
+        val data = ByteArray(3 + 32 * (1 + prev.size) + user.size)
         data[0] = FORMAT.toByte()
-        identity.privKey.copyInto(data, 1)
-        user.copyInto(data, 33)
+        data[1] = (identity.kdf?.ordinal?.plus(1) ?: 0).toByte()
+        data[2] = prev.size.toByte()
+        identity.privKey.copyInto(data, 3)
+        prev.forEachIndexed { i, k -> k.copyInto(data, 35 + 32 * i) }
+        user.copyInto(data, 35 + 32 * prev.size)
         try {
             SecureFiles.write(ctx, FILE, data)
         } finally {
@@ -60,8 +67,16 @@ object Session {
     private fun load(ctx: Context): Identity? {
         SecureFiles.read(ctx, FILE)?.let { d ->
             try {
-                if (d.size < 1 + 32 + 1 || d[0] != FORMAT.toByte()) return null
-                return Identity(d.copyOfRange(1, 33), String(d, 33, d.size - 33, Charsets.UTF_8))
+                if (d.size > 34 && d[0] == 1.toByte()) {
+                    return Identity(d.copyOfRange(1, 33), String(d, 33, d.size - 33, Charsets.UTF_8))
+                }
+                if (d.size < 36 || d[0] != FORMAT.toByte()) return null
+                val kdf = KdfVersion.entries.getOrNull(d[1] - 1)
+                val n = d[2].toInt() and 0xff
+                val userStart = 35 + 32 * n
+                if (d.size <= userStart) return null
+                val prev = List(n) { d.copyOfRange(35 + 32 * it, 67 + 32 * it) }
+                return Identity(d.copyOfRange(3, 35), String(d, userStart, d.size - userStart, Charsets.UTF_8), kdf, prev)
             } finally {
                 d.fill(0)
             }

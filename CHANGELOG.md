@@ -50,6 +50,17 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), 
   so Akku und Speicherzugriffe. Jetzt liegt jeder Chat in verschlüsselten Blöcken von im Mittel 256 Nachrichten
   (höchstens 1024); geschrieben werden nur geänderte Blöcke. Die Blockgrenzen ergeben sich aus einem geräteeigenen,
   geheimen Salz, Dateinamen verraten keinen Kontakt. Bestehende Verläufe werden beim ersten Start umgestellt.
+- **H1 für bestehende Konten: Kontoumzug auf eine neue ID** (Einstellungen → Kontosicherheit). Die ID eines Kontos
+  entsteht aus Benutzername und Passwort; bei Konten von vor 1.4 (ältere Schlüsselableitung) oder mit schwachem
+  Passwort lässt sie sich offline angreifen, und das lässt sich nur mit einer neuen ID beheben. Der Umzug erzeugt eine
+  neue ID mit neuem, geprüftem Passwort und der stärkeren Ableitung (V2). Kontakte bekommen eine Meldung, die von
+  alter und neuer ID signiert ist, und übernehmen den Umzug per Bestätigung im Chat (nicht automatisch – sonst könnte
+  jemand mit dem geknackten alten Schlüssel Kontakte umlenken). Verlauf, Kontakte und Einstellungen bleiben;
+  die alte ID liegt verschlüsselt im neuen Konto-Event, damit Nachrichten an sie weiter ankommen und Gruppen
+  weiterlaufen (Gruppen nutzen weiter die alte ID). Eine Anmeldung mit den alten Zugangsdaten weist auf den Umzug hin.
+  Übernommene Umzüge gelten auf allen Geräten; ältere Nachrichten der alten ID landen im neuen Chat. Die
+  Einstellungen zeigen nach der Anmeldung, welche Schlüsselableitung ein Konto nutzt. Hinweis: App-Version 1.4.x kennt
+  die Umzugsmeldung nicht, dort erscheint die neue ID als Nachrichtenanfrage.
 
 ### Verbessert
 - Ratchet-States und PreKeys liegen im Empfangs-Tier (Hintergrundempfang bei gesperrtem Gerät) und werden beim
