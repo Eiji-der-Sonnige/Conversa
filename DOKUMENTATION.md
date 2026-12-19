@@ -1,8 +1,8 @@
 # Conversa – Dokumentation
 
-**Version:** 1.4.0 (Build 9)
+**Version:** 1.5.0 (Build 11)
 **Plattform:** Android 13 (API 33) bis aktuelle Android-Versionen (targetSdk 37)
-**Stand:** 28.11.2026
+**Stand:** 19.12.2026
 
 Conversa ist ein dezentraler Messenger, der auf Anonymität und Ende-zu-Ende-Verschlüsselung ausgelegt
 ist. Er unterstützt Text-, Bild-, Video- und Sprachnachrichten, Dateien, Gruppenchats sowie Sprach- und Videoanrufe. Conversa ist ein nicht-kommerzielles Open-Source-Hobbyprojekt (Apache License 2.0). Die Entwickler betreiben
@@ -10,7 +10,7 @@ keinen eigenen Server; für die Registrierung sind keine E-Mail-Adresse und kein
 
 > **Wichtiger Hinweis:** Vollständige Anonymität und absolute Sicherheit können nicht garantiert werden.
 > Externe Relays, Medien- und STUN-Server sehen technisch bedingt Verbindungsdaten wie die IP-Adresse.
-> Textnachrichten haben keine Forward Secrecy, und die Software wurde mit Unit-Tests sowie auf Emulatoren
+> Forward Secrecy gibt es nur als Option für 1:1-Chats, und die Software wurde mit Unit-Tests sowie auf Emulatoren
 > und Geräten getestet, aber keinem unabhängigen Sicherheits-Audit unterzogen. Die Nutzung erfolgt auf
 > eigenes Risiko. Details: [Abschnitt 17](#17-bekannte-einschränkungen) und [Abschnitt 21](#21-rechtliches).
 
@@ -49,6 +49,8 @@ keinen eigenen Server; für die Registrierung sind keine E-Mail-Adresse und kein
 | Anmeldung | Benutzername + Passwort; der Schlüssel wird lokal berechnet (kein Server) |
 | 2FA | TOTP, kompatibel mit Google Authenticator; Abfrage bei Login und App-Start |
 | Textchat | Ende-zu-Ende-verschlüsselt (NIP-44), Metadaten verborgen (Gift Wrap) |
+| Forward Secrecy | Optional für 1:1-Chats (X3DH + Double Ratchet): jede Nachricht mit eigenem, danach gelöschtem Schlüssel, wenn beide Seiten die Option nutzen; nur ein Gerät pro Konto |
+| Kontoumzug | Ältere oder schwach geschützte Konten ziehen auf eine neue ID mit neuem Passwort und stärkerer Schlüsselableitung um; Kontakte bestätigen den Umzug |
 | Bilder, Videos & Dateien | Lokal mit AES-256-GCM verschlüsselt, bis 50 MB pro Datei; Dateien beliebigen Typs werden nie automatisch geöffnet |
 | Gruppenchats | Bis 32 Mitglieder, bis 5 Admins; jede Nachricht einzeln für jedes Mitglied verschlüsselt (NIP-17); Admin-Rechte per Signatur geprüft |
 | Sprachnachrichten | Aufnahme bis 5 Minuten (AAC), verschlüsselt wie Bilder; Wiedergabe mit Fortschrittsbalken |
@@ -81,7 +83,9 @@ keinen eigenen Server; für die Registrierung sind keine E-Mail-Adresse und kein
 
 ### 2.2 Anmelden (auch auf einem neuen Gerät)
 Benutzername und Passwort eingeben, **„Anmelden“** tippen. Kontakte, 2FA-Einstellung und Nachrichtenverlauf
-werden aus dem Netzwerk geladen (soweit die Relays sie noch speichern).
+werden aus dem Netzwerk geladen (soweit die Relays sie noch speichern). Nach 5 falschen Versuchen sperrt die App
+die Anmeldung für 5 Minuten, auch über einen Neustart hinweg. Ist das Konto umgezogen (Abschnitt 2.11), weist die
+Anmeldung mit den alten Zugangsdaten darauf hin.
 
 ### 2.3 Kontakte hinzufügen
 1. **Einstellungen → Deine Kontakt-ID**: eigene ID (`npub1…`) kopieren oder QR-Code zeigen.
@@ -142,10 +146,30 @@ solange die App geöffnet ist oder noch kurz im Hintergrund läuft.
   anderen Admins die Rechte entziehen oder Admins entfernen; den Ersteller kann niemand entfernen. Jeder kann
   die Gruppe verlassen (außer dem Ersteller, der sie nur löschen kann) und Admins können ihre Rechte abgeben.
 - In Gruppen gibt es keine Lesebestätigungen und kein „Für alle löschen“ einzelner Nachrichten.
-- Alle Mitglieder brauchen Conversa 1.4 oder neuer.
+- Alle Mitglieder brauchen Conversa 1.5 oder neuer: Einladungen aus 1.4.x werden nicht mehr angenommen, und
+  Mitglieder mit 1.4.x erfahren nicht, wenn sie entfernt werden.
 
 ### 2.9 Abmelden
 **Einstellungen → „Abmelden & lokale Daten löschen“** löscht alle lokalen Daten und den Keystore-Schlüssel.
+
+### 2.10 Forward Secrecy
+**Einstellungen → Privatsphäre & Empfang → „Forward Secrecy (nur ein Gerät)“.** Ist die Option bei beiden
+Gesprächspartnern an, bekommt jede 1:1-Nachricht einen eigenen Schlüssel, der danach gelöscht wird: Wird später das
+Passwort bekannt, bleiben ältere Nachrichten geschützt. Die Option gilt nur für ein Gerät pro Konto (weitere Geräte
+können neue Nachrichten nicht lesen); Gruppen und die Kopien für eigene Geräte bleiben NIP-44. Beim Ausschalten und
+beim Abmelden stellt die App Kontakte automatisch zurück.
+
+### 2.11 Auf neue ID umziehen
+**Einstellungen → Kontosicherheit.** Dort steht nach der Anmeldung, welche Schlüsselableitung das Konto nutzt.
+Konten von vor 1.4 (V1) oder mit schwachem Passwort sollten umziehen: „Auf neue ID umziehen“, neues Passwort zweimal
+eingeben. Die App erzeugt eine neue ID (gleicher Benutzername, neues Passwort, V2), schickt allen Kontakten eine
+Umzugsmeldung und startet mit der neuen ID neu. Verlauf, Kontakte und Einstellungen bleiben, Nachrichten an die alte
+ID kommen weiter an, und bestehende Gruppen laufen mit der alten ID weiter. Danach überall mit dem neuen Passwort
+anmelden.
+
+Bei den Kontakten erscheint im Chat „… ist auf eine neue ID umgezogen. Kontakt übernehmen?“. **Übernehmen** verschiebt
+Chat und Namen zur neuen ID, **Ignorieren** blendet den Hinweis aus. Am besten den Umzug kurz auf anderem Weg
+bestätigen lassen.
 
 ---
 
@@ -189,9 +213,11 @@ app/src/main/java/io/github/eiji_der_sonnige/conversa/
 ├── crypto/
 │   ├── Hex.kt                Hex, SHA-256, sicherer Zufall
 │   ├── Bech32.kt             npub-Kodierung (BIP-173)
-│   ├── Secp256k1.kt          BIP-340 Schnorr, ECDH
+│   ├── Secp256k1.kt          BIP-340 Schnorr, ECDH (libsecp256k1)
 │   ├── Nip44.kt              NIP-44 v2 Verschlüsselung
-│   ├── Identity.kt           Argon2id-Schlüsselableitung, Passwortregeln
+│   ├── DoubleRatchet.kt      X3DH und Double Ratchet (Forward Secrecy)
+│   ├── Identity.kt           Argon2id-Schlüsselableitung, Passwortregeln, PreKeys
+│   ├── AccountMove.kt        Signatur der Umzugsmeldung (Kontoumzug)
 │   ├── Totp.kt               RFC 6238 TOTP, Base32
 │   └── Vault.kt              Android Keystore (AES-256-GCM)
 ├── nostr/
@@ -201,11 +227,16 @@ app/src/main/java/io/github/eiji_der_sonnige/conversa/
 ├── data/
 │   ├── Models.kt             ChatMessage, Media, Contact
 │   ├── ChatStore.kt          Kontakte & Nachrichten (verschlüsselt)
+│   ├── MessageChunks.kt      Verlauf in Blöcken (nur Geändertes wird geschrieben)
 │   ├── SecureFiles.kt        Verschlüsselte Dateien, sicheres Löschen
-│   └── AppSettings.kt        Relays, Medien-Server, TURN, Tor
+│   ├── RatchetStore.kt       PreKeys und Ratchet-States (Forward Secrecy)
+│   ├── Inbox.kt              Puffer für Nachrichten bei gesperrtem Gerät
+│   ├── AuthLimits.kt         Fehlversuche bei Anmeldung und 2FA (dauerhaft)
+│   └── AppSettings.kt        Relays, Medien-Server, STUN, TURN, Tor
 ├── media/
 │   ├── MediaService.kt       Verschlüsselung, Upload/Download (Blossom)
-│   └── VoiceRecorder.kt      Sprachaufnahme (AAC/M4A, max. 5 min)
+│   ├── ByteArrayMediaSource.kt  Abspielen aus dem Arbeitsspeicher
+│   └── VoiceRecorder.kt      Sprachaufnahme in den Arbeitsspeicher (AAC/M4A, max. 5 min)
 ├── call/CallManager.kt       WebRTC-Anrufe, Signalisierung
 ├── core/
 │   ├── Messenger.kt          Senden/Empfangen, Löschen, Lesebestätigungen, Kontosynchronisation
@@ -213,13 +244,15 @@ app/src/main/java/io/github/eiji_der_sonnige/conversa/
 │   ├── GroupService.kt       Gruppen: Empfang, Prüfung, Verteilung (NIP-17-Fan-out)
 │   ├── Session.kt            App-weit laufender Messenger (unabhängig von der Activity)
 │   ├── ConnectionService.kt  Optionaler Hintergrunddienst, Herzschlag-Wecker, Neustart nach Boot/Update
+│   ├── NetworkTime.kt        Uhrabweichung aus den Relay-Antworten
+│   ├── AppLog.kt             Logausgaben nur in Debug-Builds
 │   └── Notifier.kt           Benachrichtigungen ohne Inhalt (Nachrichten, Anrufe, Dienst)
 └── ui/                       Compose-Bildschirme
     ├── Root.kt, LoginScreen.kt, TotpScreens.kt, ChatListScreen.kt,
     ├── ChatScreen.kt, VoiceUi.kt, CallScreen.kt, SettingsScreen.kt, Common.kt,
-    ├── GroupInfoScreen.kt, QrScanner.kt
+    ├── GroupInfoScreen.kt, QrScanner.kt, QrEncoder.kt, MoveAccountDialog.kt
 
-app/src/test/java/io/github/eiji_der_sonnige/conversa/               Unit-Tests (Krypto, Gruppenrechte, Mediendaten, Dateinamen, QR, Relay-Wiederverbindung)
+app/src/test/java/io/github/eiji_der_sonnige/conversa/               Unit-Tests (Krypto, libsecp256k1, Double Ratchet, Gruppenrechte, Passwortprüfung, Verlaufsblöcke, Kontoumzug, Mediendaten, Dateinamen, QR, Relay-Wiederverbindung); DrProbe = Gegenstelle für Ende-zu-Ende-Tests
 app/src/main/res/xml/network_security_config.xml       Nur TLS
 app/src/main/res/xml/data_extraction_rules.xml         Keine Backups
 app/src/main/res/values(-en)/strings.xml               Texte Deutsch (Standard) und Englisch
@@ -260,7 +293,28 @@ Zeichen (z. B. „Sommer2026!!“, auch in Leetspeak wie „P@ssw0rt“). Besteh
 - Ein Konto mit denselben Daten „neu zu erstellen“ ist gleichbedeutend mit Anmelden.
 - Der Benutzername wird nirgends veröffentlicht.
 - Nach dem Login wird der private Schlüssel mit dem Keystore verschlüsselt lokal gespeichert
-  (`session.json`), damit nicht bei jedem Start neu abgeleitet werden muss.
+  (`session.bin`, binär), damit nicht bei jedem Start neu abgeleitet werden muss. Passwort und Schlüssel werden
+  nur in Zeichen- bzw. Byte-Puffern verarbeitet und danach überschrieben, nicht als (nicht löschbarer) String;
+  beim Abmelden wird der Schlüssel im Speicher überschrieben. Android und die Tastatur halten Eingaben teils
+  selbst; das lässt sich aus der App nicht verhindern.
+
+### 5.1 Kontoumzug
+Die ID lässt sich für ein bestehendes Konto nicht nachträglich härter machen, weil sie direkt aus den Zugangsdaten
+entsteht. Echten Schutz bringt nur eine neue ID. Der Kontoumzug (Einstellungen → Kontosicherheit):
+1. leitet aus gleichem Benutzernamen und **neuem** Passwort einen V2-Schlüssel ab (mit dem alten Passwort hätte ein
+   Angreifer, der die alte ID geknackt hat, auch die neue);
+2. zieht ein PreKey-Bundle der alten ID zurück und beendet ihre Ratchet-Sessions;
+3. schickt allen angenommenen Kontakten eine Umzugsmeldung (Rumor Kind 25074, Tags `moved` = neue ID und `sig` =
+   Schnorr-Signatur des neuen Schlüssels über `"conversa-move:" + alt + ":" + neu`), verpackt und signiert von der
+   alten ID – zusammen belegen beide Signaturen, dass dieselbe Person beide Schlüssel besitzt;
+4. veröffentlicht das Konto-Event der neuen ID mit den früheren privaten Schlüsseln (nur für die eigene ID lesbar)
+   und vermerkt im Konto-Event der alten ID `movedTo`.
+
+Danach empfängt die App an alle eigenen IDs, schreibt in jeder Gruppe mit der ID, mit der man dort Mitglied ist,
+und hält die lokalen Daten am ursprünglichen Schlüssel. Kontakte übernehmen einen Umzug nur nach Bestätigung im Chat
+– automatisch könnte sonst jemand mit dem geknackten alten Schlüssel Kontakte auf eine eigene ID umlenken. Ältere
+Nachrichten der alten ID (bis zur Übernahme) landen im neuen Chat, spätere bleiben eine Nachrichtenanfrage.
+Übernommene Umzüge stehen im Konto-Event und gelten auf allen Geräten.
 
 ---
 
@@ -296,9 +350,10 @@ Zeichen (z. B. „Sommer2026!!“, auch in Leetspeak wie „P@ssw0rt“). Besteh
 | Zweck | Verfahren | Datei |
 |---|---|---|
 | Schlüsselableitung | Argon2id (neue Konten: 128 MB, 4 Iterationen; bis 1.3: 64 MB, 3 Iterationen) | `crypto/Identity.kt` |
-| Signaturen | Schnorr / BIP-340 auf secp256k1 | `crypto/Secp256k1.kt` |
-| Schlüsselaustausch | ECDH secp256k1 (x-Koordinate) | `crypto/Secp256k1.kt` |
+| Signaturen | Schnorr / BIP-340 auf secp256k1, libsecp256k1 (konstantzeitig) | `crypto/Secp256k1.kt` |
+| Schlüsselaustausch | ECDH secp256k1 (x-Koordinate), libsecp256k1 (konstantzeitig) | `crypto/Secp256k1.kt` |
 | Nachrichten | NIP-44 v2: HKDF-SHA256, ChaCha20, HMAC-SHA256, Padding | `crypto/Nip44.kt` |
+| Forward Secrecy (optional) | X3DH + Double Ratchet auf secp256k1, HKDF-SHA256, ChaCha20, HMAC-SHA256 | `crypto/DoubleRatchet.kt` |
 | Metadatenschutz | Gift Wrap NIP-59 / Private DMs NIP-17 | `nostr/GiftWrap.kt` |
 | Medien | AES-256-GCM, zufälliger Schlüssel & Nonce pro Datei, SHA-256-Prüfung | `media/MediaService.kt` |
 | Anrufe | WebRTC DTLS-SRTP | `call/CallManager.kt` |
@@ -328,8 +383,10 @@ Beim Entpacken wird geprüft: Seal-Signatur gültig, Rumor-ID korrekt und Rumor-
 
 ### 7.3 Verifikation
 Die Implementierungen werden in `CryptoTest.kt` gegen offizielle Testvektoren geprüft:
-BIP-340 (Vektor 0), NIP-44 (Konversationsschlüssel und Verschlüsselung), RFC 6238, Bech32-Roundtrip und
-Gift-Wrap-Roundtrip inklusive „Dritte können nicht entschlüsseln“.
+BIP-340 (Vektor 0), NIP-44 (Konversationsschlüssel und Verschlüsselung), RFC 6238, Bech32-Roundtrip,
+Gift-Wrap-Roundtrip inklusive „Dritte können nicht entschlüsseln“ und Double Ratchet (Reihenfolge, Manipulation,
+Wiederholung). `Secp256k1NativeTest.kt` vergleicht libsecp256k1 mit der früheren Bouncy-Castle-Fassung
+(Schlüssel, Signaturen und ECDH bitgenau gleich) und prüft ungültige Eingaben.
 
 ---
 
@@ -368,16 +425,20 @@ falls gerade keines erreichbar ist.
 | 5 | Löschung (Rumor, Tags `["e", <Nachrichten-ID>]`), an sich selbst und bei „für alle“ an den Partner | nein |
 | 25051 | Lesebestätigung (Rumor, Tags `["e", <ID>]`), nur an den Partner, Gift Wrap läuft nach 30 Tagen ab | nein |
 | 25050 | Anruf-Signalisierung (Rumor), Gift Wrap läuft nach 120 s ab | nein |
-| 30078 | Konto-Daten (Kontakte, blockierte Absender, bestätigte Gruppen, 2FA), NIP-44 an sich selbst | nur Autor; d-Tag ist ein undurchsichtiger Hash |
+| 30078 | Konto-Daten (Kontakte, blockierte Absender, bestätigte Gruppen, übernommene Umzüge, 2FA, nach einem Kontoumzug die früheren Schlüssel), NIP-44 an sich selbst | nur Autor; d-Tag ist ein undurchsichtiger Hash |
+| 30078 | PreKey-Bundle (nur mit Forward Secrecy): öffentliche Einmal-Schlüssel, signierter PreKey | ja (zeigt, dass die Option genutzt wird); d-Tag aus dem Schlüssel abgeleitet |
+| 25052 | Forward-Secrecy-Steuernachricht („off“, „reset“), nur per Double Ratchet gültig | nein |
+| 25073 | „Aus der Gruppe entfernt“ (nur Folgenummer, keine Mitgliederliste), an Entfernte | nein |
+| 25074 | Kontoumzug (Tags `moved`, `sig`), an alle angenommenen Kontakte | nein |
 | 14/15 mit Tag `g` | Gruppennachricht (Rumor mit `p`-Tag je Mitglied und Gruppen-ID), einzeln an jedes Mitglied verpackt | nein |
-| 25070 | Gruppenzustand (Rumor mit signiertem Zustand + Gründung), an alle alten und neuen Mitglieder | nein |
+| 25070 | Gruppenzustand (Rumor mit signiertem Zustand + Gründung), an die verbleibenden und neuen Mitglieder; neue erhalten zusätzlich die Kette ab dem letzten vom Gründer signierten Zustand | nein |
 | 25071 | Signierter Gruppenzustand (im Rumor 25070): Name, Ersteller, Admins, Mitglieder, Folgenummer, Vorgänger | nein |
 | 25072 | „Gruppe verlassen/lokal gelöscht“, nur an die eigenen Geräte | nein |
 | 24242 | Blossom-Upload-Autorisierung (Einmal-Schlüssel) | nur Medien-Server |
 
 ### 8.4 Abonnement
 ```json
-["REQ", "inbox", {"kinds":[1059], "#p":["<eigener pubkey>"], "since": <letzte Sync − 3 Tage>}]
+["REQ", "inbox", {"kinds":[1059], "#p":["<eigener pubkey>", "<frühere pubkeys nach Kontoumzug>"], "since": <letzte Sync − 3 Tage>}]
 ```
 Beim ersten Login ohne `since`, dafür mit `limit: 2000`, um den Verlauf wiederherzustellen. Der Filter
 wird jede Minute fortgeschrieben, damit eine Neuverbindung nicht erneut den ganzen Verlauf anfordert.
@@ -443,9 +504,13 @@ prüft jede Änderung selbst (`core/GroupRules.kt`, mit Unit-Tests):
 Gleichzeitige Änderungen zweier Admins werden auf allen Geräten gleich aufgelöst (der Zustand mit der kleineren ID gilt).
 
 **Grenzen (ehrlich):**
-- Neue Mitglieder prüfen beim Beitritt Signatur, Ersteller-Bindung und Admin-Status des Einladenden, aber nicht die
-  gesamte frühere Änderungskette („Vertrauen beim Beitritt“).
-- Den Zeitpunkt einer Nachricht legt der Absender fest; ein Entfernter könnte eine Nachricht auf „vor dem Austritt“ datieren.
+- Neue Mitglieder treten nur bei, wenn die mitgeschickte Kette ab einem vom Gründer signierten Zustand jeden Schritt
+  nach den Regeln bestätigt (seit 1.5). Ein **ehemaliger Admin** kann aber ab der Zeit, in der er Admin war,
+  weiterhin eine gültig signierte, abweichende Fassung vorspielen; ohne zentrale Instanz oder MLS lässt sich das
+  nicht verhindern. In Gruppen von vor 1.5 kann zunächst nur der Gründer einladen, bis er die Gruppe einmal ändert.
+- Den Zeitpunkt einer Nachricht legt der Absender fest. Zukunftsdaten werden auf höchstens 10 Minuten begrenzt, und
+  Nachrichten ehemaliger Mitglieder werden nur bis 2 Tage nach dem Austritt angenommen.
+- Wer entfernt wird, erhält nur die Meldung „entfernt“, nicht die verbleibende Mitgliederliste.
 - Löschen (Gruppe für alle löschen) wirkt nur auf Geräten mit Conversa, die die Löschung empfangen. Kopien,
   Screenshots und verschlüsselte Daten auf Relays lassen sich nicht garantiert entfernen.
 - Neue Mitglieder können frühere Nachrichten nicht lesen (sie wurden nicht für sie verschlüsselt).
@@ -464,15 +529,14 @@ Gleichzeitige Änderungen zweier Admins werden auf allen Geräten gleich aufgel�
 4. Versand als Rumor Kind 15 mit den Tags `file-type`, `encryption-algorithm`, `decryption-key`,
    `decryption-nonce`, `x` (SHA-256 des Blobs) und `size`.
 5. Beim Empfang: Download (Fallback über alle konfigurierten Server per SHA-256), Integritätsprüfung,
-   Entschlüsselung. Bilder werden im Speicher entschlüsselt, Videos zur Wiedergabe kurzzeitig in den
-   privaten App-Cache (`media_tmp`, wird bei jedem Start gelöscht).
+   Entschlüsselung. Bilder, Videos und Sprachnachrichten werden nur im Arbeitsspeicher entschlüsselt und von dort
+   abgespielt (`MediaDataSource`), nie als unverschlüsselte Datei abgelegt.
 
-**Sprachnachrichten** werden mit dem Mikrofon als AAC (Mono, 44,1 kHz, 48 kbit/s, ca. 360 KB pro Minute) in
-den privaten Cache aufgenommen, genau wie Bilder verschlüsselt und hochgeladen und danach lokal gelöscht.
+**Sprachnachrichten** werden mit dem Mikrofon als AAC (Mono, 44,1 kHz, 48 kbit/s, ca. 360 KB pro Minute) in eine
+anonyme Datei im Arbeitsspeicher (`memfd`) aufgenommen, genau wie Bilder verschlüsselt und hochgeladen.
 Sie haben den MIME-Typ `audio/mp4` und zusätzlich das Tag `duration` (Länge in ms), damit die Länge schon vor
-dem Laden angezeigt wird. Abgespielt wird immer nur eine Sprachnachricht gleichzeitig; die entschlüsselte
-Datei wird nach der Wiedergabe gelöscht. Bei Nachrichtenanfragen wird – wie bei Bildern – erst nach Tippen
-geladen.
+dem Laden angezeigt wird. Abgespielt wird immer nur eine Sprachnachricht gleichzeitig. Bei Nachrichtenanfragen
+wird – wie bei Bildern – erst nach Tippen geladen.
 
 ---
 
@@ -506,15 +570,17 @@ Kontakten werden ignoriert.
 |---|---|---|
 | Nostr-Relays | Gift Wraps (Nachrichten), Konto-Event | NIP-44 / Gift Wrap |
 | Blossom-Server | Mediendateien | AES-256-GCM |
-| `files/secure/session.json` | privater Schlüssel, Benutzername | Keystore AES-256-GCM |
-| `files/secure/chats_<id>.json` | Kontakte, lokale Anzeigenamen, blockierte Absender, Gruppen (signierte Zustände), Nachrichten samt Status, IDs gelöschter Nachrichten und Gruppen, 2FA-Cache, Sync-Zeitpunkt | Keystore AES-256-GCM |
-| `files/secure/settings.json` | Netzwerkeinstellungen | Keystore AES-256-GCM |
+| `files/secure/session.bin` | privater Schlüssel, Benutzername, Schlüsselableitung, frühere Schlüssel nach Kontoumzug (binär) | Keystore AES-256-GCM (geschützt) |
+| `files/secure/chats_<id>.json` | Kontakte, lokale Anzeigenamen, blockierte Absender, übernommene Umzüge, Gruppen (signierte Zustände), IDs gelöschter Nachrichten und Gruppen, 2FA-Cache, Sync-Zeitpunkt, Verzeichnis der Nachrichtenblöcke | Keystore AES-256-GCM (geschützt) |
+| `files/secure/msg_<id>_<hash>` | Nachrichten eines Chats in Blöcken von im Mittel 256 (höchstens 1024); Dateiname aus geheimem Salz, verrät keinen Kontakt | Keystore AES-256-GCM (geschützt) |
+| `files/secure/settings.json`, `limits.json` | Netzwerkeinstellungen, Fehlversuche bei Anmeldung und 2FA | Keystore AES-256-GCM (Empfang) |
+| `files/secure/prekeys.json`, `dr_<kontakt>` | nur mit Forward Secrecy: eigene PreKeys, Ratchet-State je Kontakt | Keystore AES-256-GCM (Empfang) |
+| `files/secure/inbox.json`, `inbox_dr.json` | bei gesperrtem Gerät empfangene Nachrichten, bis zum Entsperren | Keystore AES-256-GCM (Empfang) |
 | `cache/media_enc/` | heruntergeladene Medien (verschlüsselt) | AES-256-GCM |
-| `cache/media_tmp/` | entschlüsselte Videos/Sprachnachrichten zur Wiedergabe | App-Sandbox, wird nach der Wiedergabe bzw. beim Start gelöscht |
-| `cache/voice_tmp/` | eigene Aufnahme bis zum Senden | App-Sandbox, wird nach Senden/Verwerfen gelöscht |
 
-Dateien werden atomar geschrieben (`AtomicFile`). Beim Abmelden werden alle Verzeichnisse und der
-Keystore-Schlüssel gelöscht.
+„Geschützt“ heißt: nur bei entsperrtem Gerät nutzbar; „Empfang“: auch bei gesperrtem Gerät, damit Nachrichten im
+Hintergrund ankommen. Dateien werden atomar geschrieben (`AtomicFile`). Vom Verlauf werden nur geänderte Blöcke neu
+geschrieben. Beim Abmelden werden alle Verzeichnisse und die Keystore-Schlüssel gelöscht.
 
 ---
 
@@ -533,8 +599,12 @@ Die folgenden Maßnahmen reduzieren Risiken, schließen sie aber nicht vollstän
 - Keine Backups (`allowBackup=false`, Datenextraktionsregeln schließen alles aus).
 - Nur TLS-Verbindungen, nur System-Zertifikate (`network_security_config.xml`).
 - Benachrichtigungen ohne Inhalt und Absender (`VISIBILITY_PRIVATE`).
-- Starke Passwortregeln, speicherharte Schlüsselableitung (Argon2id).
-- Rate-Limiting bei 2FA-Codes.
+- Starke Passwortregeln, speicherharte Schlüsselableitung (Argon2id); Kontoumzug für ältere Konten.
+- Signaturen und Schlüsselaustausch mit libsecp256k1 (konstantzeitig, keine Timing-Seitenkanäle).
+- Passwort und private Schlüssel nur in überschreibbaren Puffern, Medien nur im Arbeitsspeicher entschlüsselt.
+- Optional Forward Secrecy für 1:1-Chats (Double Ratchet).
+- Sperre nach Fehlversuchen bei Anmeldung (5 → 5 Minuten) und 2FA-Codes, auch nach einem Neustart der App.
+- Keine Logausgaben in Release-Builds.
 - Spam-/Belästigungsschutz durch Nachrichtenanfragen mit Obergrenzen, Blockieren und begrenzte Gruppeneinladungen.
 - Gruppenrechte werden kryptografisch (Signaturen) auf jedem Gerät geprüft, nicht nur in der Oberfläche.
 - Empfangene Dateinamen werden bereinigt (keine Pfade, keine versteckten Richtungszeichen); Dateien werden nie
@@ -551,10 +621,11 @@ Die folgenden Maßnahmen reduzieren Risiken, schließen sie aber nicht vollstän
 | Bereich | Option |
 |---|---|
 | Deine Kontakt-ID | npub als QR-Code und Text, kopieren |
+| Kontosicherheit | genutzte Schlüsselableitung; auf neue ID umziehen |
 | 2FA | aktivieren / deaktivieren |
-| Privatsphäre & Empfang | Lesebestätigungen senden (Standard: an); im Hintergrund verbunden bleiben (Standard: aus, mit Akku-Hinweis); Akku-Optimierung ausschalten; blockierte Absender verwalten |
+| Privatsphäre & Empfang | Lesebestätigungen senden (Standard: an); im Hintergrund verbunden bleiben (Standard: aus, mit Akku-Hinweis); Akku-Optimierung ausschalten; Medien automatisch laden; Forward Secrecy (Standard: aus); blockierte Absender verwalten |
 | Netzwerk | Relay-Liste (`wss://`), Medien-Server (`https://`), Tor über Orbot (SOCKS `127.0.0.1:9050`) |
-| Anrufe | TURN-URL, -Benutzer, -Passwort; „Nur über TURN“ |
+| Anrufe | STUN-Server (leer = kein STUN); TURN-URL, -Benutzer, -Passwort; „Nur über TURN“ |
 | Info | Version, Build, Gerät, Android-Version, Installations-/Update-Datum, Paketname, Relay-Status, Verschlüsselungsverfahren, Open-Source-Lizenzen |
 | Abmelden | löscht alle lokalen Daten |
 
@@ -585,7 +656,7 @@ Für die Auswahl von Medien und Dateien und das Speichern empfangener Dateien is
 
 ## 16. Build, Tests & Entwicklung
 
-**Voraussetzungen:** Android Studio (mit JBR/Java 17+), Android SDK 37, Gradle 9.6 (Wrapper), AGP 9.5.2, Kotlin 2.2.
+**Voraussetzungen:** Android Studio (mit JBR/Java 17+), Android SDK 37, Gradle 9.6 (Wrapper), AGP 9.5.3, Kotlin 2.2.
 
 ```powershell
 # Java aus Android Studio verwenden
@@ -629,6 +700,11 @@ Bibliothekscode (keine Optimierung, keine Umbenennung, siehe `app/proguard-rules
 **Testen mit zwei Geräten:** App auf zwei Geräten/Emulatoren installieren, je ein Konto erstellen,
 Kontakt-IDs austauschen, Nachrichten, Medien und Anrufe ausprobieren.
 
+**Gegenstelle für Ende-zu-Ende-Tests (`DrProbe`):** Ein Unit-Test, der über echte Relays als zweiter Teilnehmer
+mit einer App-Instanz spricht (Forward Secrecy, Gruppen, Kontoumzug). Aufruf z. B.
+`.\gradlew.bat :app:testDebugUnitTest --tests "*DrProbe*" "-Pdr.probe=send" "-Pdr.peer=<npub>" --rerun-tasks`;
+die Phasen stehen im Kopf von `DrProbe.kt`, die Ausgabe im Test-XML.
+
 ---
 
 ## 17. Bekannte Einschränkungen
@@ -644,14 +720,17 @@ Kontakt-IDs austauschen, Nachrichten, Medien und Anrufe ausprobieren.
 - **Offline-Rateangriffe:** Der öffentliche Schlüssel ist auf den Relays sichtbar. Wer den Benutzernamen
   errät, kann Passwörter offline durchprobieren; Argon2id (neue Konten: 128 MB, 4 Durchläufe; ältere: 64 MB)
   bremst das nur, und die Passwortprüfung lehnt typische Muster ab. Wiederverwendete Passwörter sind
-  trotzdem ein reales Risiko.
+  trotzdem ein reales Risiko. Ältere Konten können auf eine neue ID umziehen (Abschnitt 5.1); Nachrichten, die
+  vorher an die alte ID gingen, bleiben so angreifbar wie die alte ID.
 - **Bilder von bekannten Kontakten** werden automatisch von der Adresse geladen, die der Absender
   angibt; dieser Server sieht dabei die IP-Adresse (ohne Tor). Bei Nachrichtenanfragen erst nach Tippen.
 - **Tor und Anrufe:** Anrufe laufen nicht über Tor. Mit Tor und eingetragenem TURN-Server wird
   „Nur über TURN“ automatisch erzwungen; ohne TURN-Server sieht der Gesprächspartner die IP-Adresse
   (die App warnt vor dem Anruf).
-- **Keine Forward Secrecy für Textnachrichten:** NIP-44 nutzt statische Schlüssel. Wird das Passwort
-  kompromittiert, sind auf Relays gespeicherte alte Nachrichten lesbar. (Anrufe haben Forward Secrecy.)
+- **Forward Secrecy nur optional:** Standard ist NIP-44 mit statischen Schlüsseln. Wird das Passwort
+  kompromittiert, sind auf Relays gespeicherte alte Nachrichten lesbar – außer in 1:1-Chats, in denen beide die
+  Option eingeschaltet hatten. Die Option gilt nur für ein Gerät pro Konto; Gruppen und eigene Kopien bleiben
+  NIP-44. Ratchet-States sind auch bei gesperrtem Gerät nutzbar (Hintergrundempfang). (Anrufe haben Forward Secrecy.)
 - **Empfang im Hintergrund nur mit eingeschaltetem Hintergrunddienst:** Es gibt keine Push-Benachrichtigungen
   über Google (bewusst). Ist die Option aus, kommen Nachrichten und Anrufe nur an, solange die App läuft. Ist
   sie an, kostet das Akku (Schätzung 1–5 % pro Tag). Manche Hersteller beenden den Dienst trotzdem.
@@ -664,21 +743,20 @@ Kontakt-IDs austauschen, Nachrichten, Medien und Anrufe ausprobieren.
 - **Datenhaltung:** Öffentliche Relays und Medien-Server können alte Daten löschen oder Größenlimits haben.
 - **Gruppen:** siehe Grenzen in Abschnitt 9.1. Höchstens 32 Mitglieder (jede Nachricht wird einzeln für
   jedes Mitglied verschlüsselt, das kostet bei großen Gruppen Rechenzeit und Datenvolumen).
-- **Krypto-Implementierung:** secp256k1 basiert auf Bouncy Castle und ist nicht garantiert
-  „constant-time“. Kein unabhängiges Sicherheits-Audit.
-- **APK-Größe** ca. 22 MB (arm64), 17 MB (armeabi-v7a), 23 MB (x86_64), 42 MB (universal).
-- Getestet mit Unit-Tests, mit zwei Emulatoren (Android 17) und vom Projektinhaber auf echten Geräten.
-  Sprachnachrichten wurden im Emulator nur mit stummer Aufnahme geprüft (kein Mikrofon).
+- **Kontoumzug:** Kontakte mit App 1.4.x kennen die Umzugsmeldung nicht und sehen die neue ID als
+  Nachrichtenanfrage. In bestehenden Gruppen bleibt man mit der alten ID Mitglied.
+- **Kein unabhängiges Sicherheits-Audit.** Signaturen und Schlüsselaustausch nutzen libsecp256k1; Argon2, HKDF und
+  ChaCha20 kommen aus Bouncy Castle.
+- **APK-Größe** ca. 24 MB (arm64), 19 MB (armeabi-v7a), 25 MB (x86_64), 46 MB (universal).
+- Getestet mit Unit-Tests, im Emulator (Android 17, Release-Build) gegen die Gegenstelle `DrProbe` und vom
+  Projektinhaber auf echten Geräten. Sprachnachrichten wurden im Emulator nur mit stummer Aufnahme geprüft.
 
 ---
 
 ## 18. Mögliche Erweiterungen
 
 - UnifiedPush als akkusparendere Alternative zum Hintergrunddienst
-- Double-Ratchet-Protokoll (Forward Secrecy für Nachrichten)
-- Native `libsecp256k1` statt Bouncy Castle
-- Vollständige, signierte Änderungskette beim Gruppenbeitritt bzw. MLS für Gruppen
-- Migration bestehender Konten auf die stärkere Schlüsselableitung bzw. auf ein zufälliges Geheimnis (KDF-Migration)
+- Forward Secrecy für mehrere Geräte und für Gruppen (z. B. MLS)
 - Biometrische App-Sperre
 - Sicherheitsnummern-Vergleich zur Kontaktverifizierung
 - Eigener Relay- und Blossom-Server für volle Kontrolle
@@ -695,19 +773,20 @@ Kontakt-IDs austauschen, Nachrichten, Medien und Anrufe ausprobieren.
 | Kotlin Coroutines | 1.10.2 | Apache 2.0 |
 | OkHttp | 4.12.1 | Apache 2.0 |
 | Bouncy Castle (bcprov-jdk18on) | 1.87 | MIT |
+| secp256k1-kmp (ACINQ, JNI, mit libsecp256k1) | 0.26.0 | Apache 2.0 / MIT |
 | stream-webrtc-android | 1.3.10 | BSD-3-Clause / Apache 2.0 |
 | ZXing Core | 3.5.3 | Apache 2.0 |
 | AndroidX CameraX (camera2, lifecycle, view) | 1.4.2 | Apache 2.0 |
 
-Weitere indirekte Abhängigkeiten (alle Apache 2.0): Okio 3.6.0, Guava ListenableFuture, JSpecify,
-JetBrains Annotations.
+Weitere indirekte Abhängigkeiten (alle Apache 2.0): Kotlin Standard Library, Okio 3.6.0, Guava ListenableFuture,
+JSpecify, JetBrains Annotations.
 
 Die vollständigen Lizenztexte und Copyright-Hinweise liegen in der App unter
-`app/src/main/assets/licenses/` (`NOTICES.txt`, `apache-2.0.txt`, `bouncycastle-mit.txt`,
+`app/src/main/assets/licenses/` (`NOTICES.txt`, `apache-2.0.txt`, `bouncycastle-mit.txt`, `libsecp256k1-mit.txt`,
 `webrtc-bsd-3-clause.txt`, `webrtc-third-party.txt`) und sind unter **Einstellungen → Info → Open-Source-Lizenzen** einsehbar.
 Der NOTICE-Hinweis von OkHttp (Public Suffix List, MPL 2.0) ist enthalten.
 
-Referenzierte Standards: NIP-01, NIP-17, NIP-44, NIP-59, NIP-78 (Nostr), BIP-340, BIP-173,
+Referenzierte Standards: NIP-01, NIP-17, NIP-40, NIP-44, NIP-59, NIP-78 (Nostr), BIP-340, BIP-173, Signal X3DH und Double Ratchet,
 RFC 6238, RFC 7539, RFC 5869, RFC 9106 (Argon2), Blossom BUD-01/02.
 
 ---
@@ -716,6 +795,8 @@ RFC 6238, RFC 7539, RFC 5869, RFC 9106 (Argon2), Blossom BUD-01/02.
 
 | Version | Build | Änderungen |
 |---|---|---|
+| 1.5.0 | 11 | Forward Secrecy als Option (X3DH + Double Ratchet); Gruppenbeitritt nur mit geprüfter Kette bis zum Gründer; Kontoumzug auf eine neue ID für ältere Konten; libsecp256k1 statt eigener BigInteger-Arithmetik; Geheimnisse nicht mehr als String im Speicher; Medien nur im Arbeitsspeicher; Verlauf in Blöcken gespeichert; Zeitstempel begrenzt; Fehlversuchssperre dauerhaft (auch für falsche Passwörter); keine Logs im Release; STUN einstellbar; Entfernte erhalten keine Mitgliederliste; QR-Code immer scanbar |
+| 1.4.1 | 10 | Sicherheitsupdate: zufällige Zeitstempel für Lesebestätigungen und Anrufsignale, Medien zuerst über eigene Blossom-Server, Warnung vor dem 2FA-Link, zwei Keystore-Schlüssel (geschützt/Empfang), Warnung bei schwachem Passwort, Begrenzung der Anmeldeversuche |
 | 1.4.0 | 9 | Gruppenchats mit signierten Admin-Rechten (NIP-17-Fan-out, bis 32 Mitglieder, 5 Admins); stärkere Schlüsselableitung (Argon2id 128 MB) und strengere Passwortprüfung für neue Konten; Dateien beliebigen Typs; QR-Scanner für Kontakt-IDs; Chat-Menü in der Chatliste (umbenennen nur lokal, löschen); Spam-Limits und Blockieren; englische Oberfläche und README; APK pro Prozessortyp (~22 statt 96 MB); schnellere Wiederverbindung zu Relays; Abhängigkeiten aktualisiert; Warnung bei Anrufen mit Tor ohne TURN |
 | 1.3.0 | 8 | Sprachnachrichten; Nachrichten für mich oder für alle löschen; Lesebestätigungen (✓✓, abschaltbar) und Zähler für Ungelesenes; optionaler Hintergrundempfang mit Akku-Hinweis, Neustart nach Handy-Neustart/Update; eingehende Anrufe klingeln auch bei geschlossener App; gebündelter Herzschlag und sofortige Neuverbindung bei Netzwechsel; spät bestätigte Nachrichten wechseln von ⚠ auf ✓; Tastatur verdeckt beim Anruf nicht mehr die Knöpfe |
 | 1.2.3 | 7 | Sprach- und Videoanrufe repariert (doppelt verarbeitetes Anrufsignal); ICE-Kandidaten vor dem Angebot gehen nicht mehr verloren; Verbindungs-Zeitlimit; Netzwerkzeit für Anrufsignale |

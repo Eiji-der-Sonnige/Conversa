@@ -41,6 +41,8 @@ Non-commercial open-source hobby project · Apache License 2.0
 - Sign in with username + password only – no email, no phone number
 - Two-factor authentication (TOTP, e.g. Google Authenticator)
 - End-to-end encrypted text, image, video and voice messages and files of any type (Nostr NIP-17/44/59)
+- Optional forward secrecy for one-to-one chats (X3DH + Double Ratchet)
+- Move older or weakly protected accounts to a new ID
 - Group chats (up to 32 members, up to 5 admins) with cryptographically signed admin rights
 - Add contacts by scanning their QR code
 - Delete messages for yourself or for everyone
@@ -72,14 +74,19 @@ technical reasons, these servers can see e.g. your IP address.
 
 ## Limitations
 - No independent security audit; tested with unit tests and on emulators and devices.
-- No forward secrecy for text messages.
+- Forward secrecy is optional: it applies to one-to-one chats when both sides have turned it on, and only for
+  one device per account. Groups and the copies for your own devices stay NIP-44.
+- Your contact ID is derived from username and password and can be attacked offline if the password is weak.
+  Accounts from before 1.4 also use a weaker key derivation; for them there is the account move
+  (settings → account security).
 - In calls without a TURN server, the other person can see your IP address.
 - Without the optional background receiving, messages only arrive while the app is running (no push
   services). With it, the permanent connection uses some battery (roughly 1–5 % per day, estimated).
 - "Delete for everyone" only removes the message for the other person if they use Conversa 1.3 or newer,
   and cannot prevent them from having seen or saved it before.
-- Groups: new members trust the inviting admin's member list when joining; deleting a group cannot
-  guarantee removal from every device and relay. All members need Conversa 1.4 or newer.
+- Groups: new members verify the signed chain back to the founder when joining, but a former admin can still
+  present a diverging version. Deleting a group cannot guarantee removal from every device and relay. All
+  members need Conversa 1.5 or newer.
 - A lost password cannot be recovered.
 - 2FA is only a lock inside the app: anyone who knows username and password can access the account
   without 2FA. Use a long, unique password.
