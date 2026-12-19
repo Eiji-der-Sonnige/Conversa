@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.eiji_der_sonnige.conversa"
         minSdk = 33
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.4.1"
+        versionCode = 11
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

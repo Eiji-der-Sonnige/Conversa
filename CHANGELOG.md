@@ -2,8 +2,13 @@
 
 Alle nennenswerten Änderungen an Conversa. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
-## [Unveröffentlicht]
-Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), weitere Härtungen (N3, N4, N6, N9, N10).
+## [1.5.0] – noch nicht veröffentlicht (Build 11)
+Forward Secrecy als Option, Gruppenbeitritt nur mit geprüfter Kette, Kontoumzug für ältere Konten und alle offenen
+Härtungen aus der Sicherheitsprüfung (N1–N7, N9, N10).
+
+> **Bitte alle Geräte und Kontakte aktualisieren.** Gruppeneinladungen aus 1.4.x werden nicht mehr angenommen,
+> Mitglieder mit 1.4.x erfahren nicht, dass sie aus einer Gruppe entfernt wurden, und 1.4.x kennt die
+> Umzugsmeldung nicht (die neue ID erscheint dort als Nachrichtenanfrage).
 
 ### Sicherheit
 - **H2: Forward Secrecy (Double Ratchet, X3DH)** – neue Option „Forward Secrecy (nur ein Gerät)“, standardmäßig aus.
@@ -88,6 +93,13 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), 
   gefälschte Meldung eines einfachen Mitglieds wird ignoriert
 - N9: STUN-Liste ändern und leeren bleibt nach Neustart erhalten
 - N4/Login: nach 5 falschen Passwörtern Sperre, die auch nach Neustart der App bestehen bleibt
+- N2: Nachrichten in beide Richtungen (NIP-44 und Double Ratchet) mit libsecp256k1, Konto anlegen und anmelden
+- N1: Update mit bestehender Sitzung (Umstellung auf `session.bin`), Neustart, Geräte-Neustart, Ab- und Anmelden
+- N7: Sprachnachricht aufnehmen (memfd), senden und abspielen, Video abspielen – ohne Datei im Cache
+- N5: bestehender Verlauf wird in Blöcke umgestellt und ist nach einem Neustart ohne Netz vollständig da
+- Kontoumzug: Meldung kommt mit gültiger Signatur an; Nachrichten an alte und neue ID kommen an; Anmeldung mit den
+  alten Zugangsdaten zeigt den Hinweis, mit den neuen sind frühere Schlüssel und Verlauf da; Übernahme eines Umzugs
+  (auch zweimal hintereinander) und auf einem frischen Gerät; Gruppeneinladung an alte und neue ID, Absender stimmen
 
 ## [1.4.1] – 2026-11-29 (Build 10)
 Sicherheitsupdate: zufällige Zeitstempel für Lesebestätigungen/Anrufsignale, Medien-Laden über eigene Blossom-Server,
