@@ -87,11 +87,11 @@ fun ChatListScreen(vm: MainViewModel, m: Messenger) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     var renameFor by remember { mutableStateOf<String?>(null) }
     var deleteFor by remember { mutableStateOf<String?>(null) }
-    val me = m.identity.pubHex
+    val mine = m.identity.allPubs
     val youLabel = stringResource(R.string.you)
     fun nameOf(key: String): String = aliases[key] ?: if (isGroupChat(key)) groups[gidOf(key)]?.state?.name ?: ""
         else contacts[key]?.name ?: Npub.short(key)
-    fun senderName(pub: String) = if (pub == me) youLabel else nameOf(pub)
+    fun senderName(pub: String) = if (pub in mine) youLabel else nameOf(pub)
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
@@ -201,7 +201,7 @@ fun ChatListScreen(vm: MainViewModel, m: Messenger) {
     deleteFor?.let { key ->
         val group = if (isGroupChat(key)) groups[gidOf(key)] else null
         if (group != null) {
-            val deletesForAll = group.state.creator == me && !group.removed
+            val deletesForAll = group.state.creator in mine && !group.removed
             ConfirmDialog(
                 title = stringResource(R.string.delete_chat_q, nameOf(key)),
                 text = stringResource(when {

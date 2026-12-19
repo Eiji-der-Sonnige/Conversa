@@ -56,8 +56,9 @@ Forward Secrecy (H2) als Opt-in, Gruppenbeitritt nur mit geprüfter Kette (M7), 
   neue ID mit neuem, geprüftem Passwort und der stärkeren Ableitung (V2). Kontakte bekommen eine Meldung, die von
   alter und neuer ID signiert ist, und übernehmen den Umzug per Bestätigung im Chat (nicht automatisch – sonst könnte
   jemand mit dem geknackten alten Schlüssel Kontakte umlenken). Verlauf, Kontakte und Einstellungen bleiben;
-  die alte ID liegt verschlüsselt im neuen Konto-Event, damit Nachrichten an sie weiter ankommen und Gruppen
-  weiterlaufen (Gruppen nutzen weiter die alte ID). Eine Anmeldung mit den alten Zugangsdaten weist auf den Umzug hin.
+  die alte ID liegt verschlüsselt im neuen Konto-Event, damit Nachrichten an sie weiter ankommen und bestehende
+  Gruppen weiterlaufen (dort bleibt man mit der alten ID Mitglied, neue Gruppen nutzen die neue). Eine Anmeldung mit
+  den alten Zugangsdaten weist auf den Umzug hin.
   Übernommene Umzüge gelten auf allen Geräten; ältere Nachrichten der alten ID landen im neuen Chat. Die
   Einstellungen zeigen nach der Anmeldung, welche Schlüsselableitung ein Konto nutzt. Hinweis: App-Version 1.4.x kennt
   die Umzugsmeldung nicht, dort erscheint die neue ID als Nachrichtenanfrage.

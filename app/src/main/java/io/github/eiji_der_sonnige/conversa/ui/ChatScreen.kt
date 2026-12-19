@@ -135,7 +135,7 @@ fun ChatScreen(vm: MainViewModel, m: Messenger, peer: String) {
     // Gruppe wurde gelöscht oder verlassen, während der Chat offen war
     if (isGroup && group == null) LaunchedEffect(Unit) { vm.navigate(Screen.Chats) }
     val youLabel = stringResource(R.string.you)
-    fun memberName(pub: String) = if (pub == m.identity.pubHex) youLabel
+    fun memberName(pub: String) = if (pub in m.identity.allPubs) youLabel
         else aliases[pub] ?: contacts[pub]?.name ?: Npub.short(pub)
     val msgs = all[peer].orEmpty()
     var input by remember { mutableStateOf("") }

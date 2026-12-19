@@ -37,9 +37,6 @@ class Identity(
     fun keyFor(pub: String): ByteArray? =
         if (pub == pubHex) privKey else previousPubs.indexOf(pub).takeIf { it >= 0 }?.let { previousKeys[it] }
 
-    /** Identität mit dem ursprünglichen Schlüssel (für Gruppen). Teilt sich die Schlüssel-Puffer mit dieser. */
-    fun original(): Identity = if (previousKeys.isEmpty()) this else Identity(previousKeys.last(), username)
-
     /**
      * Überschreibt den privaten Schlüssel im Speicher (N1), z. B. beim Abmelden. Danach ist die Identität
      * unbrauchbar: Signieren und Entschlüsseln schlagen fehl.

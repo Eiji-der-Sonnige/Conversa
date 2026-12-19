@@ -68,11 +68,11 @@ fun GroupInfoScreen(vm: MainViewModel, m: Messenger, gid: String) {
         return
     }
     val st = entry.state
-    val me = m.identity.pubHex
+    val me = m.groups.meIn(st)
     val iAmAdmin = st.isAdmin(me) && !entry.removed
     val iAmCreator = st.creator == me
     val youLabel = stringResource(R.string.you)
-    fun nameOf(pub: String) = if (pub == me) youLabel else aliases[pub] ?: contacts[pub]?.name ?: Npub.short(pub)
+    fun nameOf(pub: String) = if (pub in m.identity.allPubs) youLabel else aliases[pub] ?: contacts[pub]?.name ?: Npub.short(pub)
 
     var memberMenu by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<String?>(null) }

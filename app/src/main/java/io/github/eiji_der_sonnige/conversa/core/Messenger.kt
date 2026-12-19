@@ -93,9 +93,9 @@ class Messenger(
     val store = ChatStore(ctx, identity.originalPub, scope)
     val media = MediaService(ctx, http) { settings.blossomServers }
     val calls = CallManager(ctx, scope, ::iceConfig) { peer, payload -> sendSignal(peer, payload) }
-    // Gruppenmitgliedschaften laufen über den ursprünglichen Schlüssel (nach einem Kontoumzug der frühere).
+    // Nach einem Kontoumzug wählt GroupService je Gruppe die eigene ID, mit der man dort Mitglied ist.
     val groups = GroupService(
-        ctx, identity.original(), store,
+        ctx, identity, store,
         publish = { rumor, to, chatKey, msgId -> publishRumor(rumor, to, chatKey, msgId) },
         toMessage = ::toMessage,
         addIncoming = ::addIncoming,
@@ -735,11 +735,15 @@ class Messenger(
     private fun targets(chatKey: String): Pair<List<String>, List<List<String>>> =
         if (isGroupChat(chatKey)) groups.targets(gidOf(chatKey)) else listOf(chatKey) to listOf(listOf("p", chatKey))
 
+    /** Absender-ID für einen Chat: in Gruppen die eigene ID, mit der man dort Mitglied ist (Kontoumzug, H1). */
+    private fun authorFor(chatKey: String): String =
+        if (isGroupChat(chatKey)) groups.meIn(gidOf(chatKey)) else identity.pubHex
+
     suspend fun sendText(peer: String, text: String) = withContext(Dispatchers.Default) {
         val clean = text.trim().take(20_000)
         if (clean.isEmpty()) return@withContext
         val (to, tags) = targets(peer)
-        val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_CHAT, tags, clean)
+        val rumor = GiftWrap.rumor(authorFor(peer), GiftWrap.KIND_CHAT, tags, clean)
         // NIP-44 verschlüsselt höchstens 64 KiB; Rumor wird zweifach verpackt (Seal + Gift Wrap).
         if (rumor.toJson().toString().toByteArray(Charsets.UTF_8).size > MAX_RUMOR_BYTES) {
             throw IOException(ctx.getString(R.string.err_too_long))
@@ -818,7 +822,7 @@ class Messenger(
         ))
         if (m.durationMs > 0) tags.add(listOf("duration", m.durationMs.toString()))
         if (m.name.isNotEmpty()) tags.add(listOf("name", m.name))
-        val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_FILE, tags, m.url)
+        val rumor = GiftWrap.rumor(authorFor(peer), GiftWrap.KIND_FILE, tags, m.url)
         store.upsertMessage(ChatMessage(rumor.id, peer, true, mediaType(m.mime), "", m, rumor.createdAt, MsgStatus.SENDING))
         publishRumor(rumor, to, peer, rumor.id)
     }
@@ -842,7 +846,7 @@ class Messenger(
         fun publishDelete(ids: List<String>, to: String) = ids.chunked(MAX_IDS_PER_EVENT).forEach { chunk ->
             val base = if (group) listOf(listOf("g", gidOf(peer))) else listOf(listOf("p", peer))
             val tags = base + chunk.map { listOf("e", it) }
-            val rumor = GiftWrap.rumor(identity.pubHex, GiftWrap.KIND_DELETE, tags, "")
+            val rumor = GiftWrap.rumor(authorFor(peer), GiftWrap.KIND_DELETE, tags, "")
             relays.publish(wrapFor(rumor, to))
         }
         publishDelete(real.map { it.id }, identity.pubHex)
@@ -886,7 +890,7 @@ class Messenger(
             val gid = gidOf(peer)
             val e = store.groups.value[gid] ?: return
             withContext(Dispatchers.Default) {
-                if (e.state.creator == identity.pubHex && !e.removed) groups.deleteForAll(gid) else groups.leave(gid)
+                if (e.state.creator in identity.allPubs && !e.removed) groups.deleteForAll(gid) else groups.leave(gid)
             }
             return
         }

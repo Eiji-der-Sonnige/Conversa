@@ -34,7 +34,16 @@ class GroupService(
     private val dropMedia: (Media) -> Unit,
     private val accountChanged: () -> Unit,
 ) {
-    private val me get() = identity.pubHex
+    /**
+     * Eigene ID in einer Gruppe: Nach einem Kontoumzug (H1) ist man in älteren Gruppen mit der früheren ID Mitglied,
+     * in neueren mit der aktuellen. Gibt es beide, gilt die aktuelle.
+     */
+    fun meIn(st: GroupState): String =
+        identity.allPubs.firstOrNull { it in st.members } ?: identity.allPubs.firstOrNull { it == st.creator } ?: identity.pubHex
+
+    fun meIn(gid: String): String = store.groups.value[gid]?.state?.let { meIn(it) } ?: identity.pubHex
+
+    private fun keyIn(st: GroupState): ByteArray = identity.keyFor(meIn(st)) ?: identity.privKey
 
     /** Zustände, deren Vorgänger noch fehlt (Relays liefern nicht unbedingt in der richtigen Reihenfolge). */
     private val pendingStates = HashMap<String, MutableList<Pair<GroupState, Event>>>()
@@ -89,6 +98,7 @@ class GroupService(
         if (e.removed) return
         val seq = try { JSONObject(r.content).getInt("seq") } catch (ex: Exception) { return }
         val st = e.state
+        val me = meIn(st)
         val allowed = sender in st.admins && (sender == st.creator || me !in st.admins) && me != st.creator
         if (!allowed || seq <= st.seq) return
         store.putGroup(e.copy(removed = true))
@@ -131,6 +141,7 @@ class GroupService(
         buffer(gid, n, genesis)
         val path = GroupRules.verifiedPath(g, pendingStates[gid].orEmpty().map { it.first }) ?: return
         val head = path.last()
+        val me = meIn(head)
         if (head.deleted || me !in head.members) return
         // Nach dem Entfernen nur ein neuerer Zustand: Von Relays erneut gelieferte alte Zustände holen niemanden zurück.
         if (e != null && head.seq <= e.state.seq) return
@@ -163,7 +174,7 @@ class GroupService(
             left.remove(it)
             leftSeen.remove(it)
         }
-        store.putGroup(e.copy(state = n, prev = e.state, removed = me !in n.members, left = left, leftSeen = leftSeen,
+        store.putGroup(e.copy(state = n, prev = e.state, removed = meIn(e.state) !in n.members, left = left, leftSeen = leftSeen,
             chain = chainAfter(e, n)))
     }
 
@@ -215,11 +226,11 @@ class GroupService(
     fun targets(gid: String): Pair<List<String>, List<List<String>>> {
         val e = store.groups.value[gid]
         if (e == null || e.removed || !e.accepted) throw IOException(ctx.getString(R.string.err_group_inactive))
-        val to = (e.state.members - me).sorted()
+        val to = (e.state.members - meIn(e.state)).sorted()
         return to to (to.map { listOf("p", it) } + listOf(listOf("g", gid)))
     }
 
-    private fun sendState(n: GroupState, genesis: Event, recipients: Collection<String>) {
+    private fun sendState(n: GroupState, genesis: Event, recipients: Collection<String>, me: String) {
         val content = JSONObject().put("state", n.event.toJson()).put("genesis", genesis.toJson())
         val rumor = GiftWrap.rumor(me, KIND_CONTROL, listOf(listOf("g", n.gid)), content.toString())
         publish(rumor, (recipients.toSet() - me).toList(), groupChatKey(n.gid), null)
@@ -227,6 +238,7 @@ class GroupService(
 
     @Synchronized
     fun create(name: String, members: Collection<String>): String {
+        val me = identity.pubHex // neue Gruppen immer mit der aktuellen ID
         val invited = members.filter { HEX64.matches(it) && it != me }.toSet()
         if (invited.size + 1 > GroupRules.MAX_MEMBERS) {
             throw IOException(ctx.getString(R.string.err_group_full, GroupRules.MAX_MEMBERS))
@@ -234,7 +246,7 @@ class GroupService(
         val genesis = GroupRules.genesis(identity.privKey, me, name, invited)
         val g = GroupRules.parse(genesis) ?: throw IOException(ctx.getString(R.string.err_group_not_allowed))
         store.putGroup(GroupEntry(g, genesis, null, accepted = true, removed = false))
-        sendState(g, genesis, invited)
+        sendState(g, genesis, invited, me)
         return g.gid
     }
 
@@ -243,6 +255,7 @@ class GroupService(
     private fun act(gid: String, build: (GroupState) -> Event) {
         val e = store.groups.value[gid] ?: throw IOException(ctx.getString(R.string.err_group_inactive))
         if (e.removed) throw IOException(ctx.getString(R.string.err_group_inactive))
+        val me = meIn(e.state)
         val n = GroupRules.parse(build(e.state))
         if (n == null || !GroupRules.validateTransition(e.state, n)) {
             throw IOException(ctx.getString(R.string.err_group_not_allowed))
@@ -254,13 +267,13 @@ class GroupService(
         commit(e, n)
         // Gerade Entfernte erfahren nur, dass sie nicht mehr dazugehören – ohne die verbleibende Mitgliederliste (N10).
         val removed = e.state.members - n.members - me
-        sendState(n, e.genesis, e.state.members - removed)
+        sendState(n, e.genesis, e.state.members - removed, me)
         if (removed.isNotEmpty()) {
             val notice = GiftWrap.rumor(me, KIND_REMOVED, listOf(listOf("g", gid)), JSONObject().put("seq", n.seq).toString())
             publish(notice, removed.toList(), groupChatKey(gid), null)
         }
         // Neue Mitglieder: die ganze Kette, jeder Zustand als eigene Nachricht (64-KiB-Grenze). Sie endet mit [n].
-        if (newMembers.isNotEmpty()) chain.forEach { sendState(it, e.genesis, newMembers) }
+        if (newMembers.isNotEmpty()) chain.forEach { sendState(it, e.genesis, newMembers, me) }
     }
 
     private fun state(gid: String) = store.groups.value[gid]?.state ?: throw IOException(ctx.getString(R.string.err_group_inactive))
@@ -269,29 +282,30 @@ class GroupService(
         if (state(gid).members.size >= GroupRules.MAX_MEMBERS) {
             throw IOException(ctx.getString(R.string.err_group_full, GroupRules.MAX_MEMBERS))
         }
-        act(gid) { GroupRules.next(identity.privKey, it, members = it.members + pub) }
+        act(gid) { GroupRules.next(keyIn(it), it, members = it.members + pub) }
     }
 
     fun removeMember(gid: String, pub: String) =
-        act(gid) { GroupRules.next(identity.privKey, it, members = it.members - pub, admins = it.admins - pub) }
+        act(gid) { GroupRules.next(keyIn(it), it, members = it.members - pub, admins = it.admins - pub) }
 
     fun setAdmin(gid: String, pub: String, admin: Boolean) {
         if (admin && state(gid).admins.size >= GroupRules.MAX_ADMINS) {
             throw IOException(ctx.getString(R.string.err_admin_limit, GroupRules.MAX_ADMINS))
         }
-        act(gid) { GroupRules.next(identity.privKey, it, admins = if (admin) it.admins + pub else it.admins - pub) }
+        act(gid) { GroupRules.next(keyIn(it), it, admins = if (admin) it.admins + pub else it.admins - pub) }
     }
 
-    fun rename(gid: String, name: String) = act(gid) { GroupRules.next(identity.privKey, it, name = name) }
+    fun rename(gid: String, name: String) = act(gid) { GroupRules.next(keyIn(it), it, name = name) }
 
     /** Nur Admins: löscht die Gruppe für alle Mitglieder (sofern deren Geräte die Löschung empfangen). */
-    fun deleteForAll(gid: String) = act(gid) { GroupRules.next(identity.privKey, it, deleted = true) }
+    fun deleteForAll(gid: String) = act(gid) { GroupRules.next(keyIn(it), it, deleted = true) }
 
     /** Verlassen (bzw. Einladung ablehnen) und den Chat auf deinen Geräten entfernen. Der Ersteller kann nur löschen. */
     fun leave(gid: String) {
         val e = store.groups.value[gid] ?: return
+        val me = meIn(e.state)
         if (!e.removed && me in e.state.members) {
-            act(gid) { GroupRules.next(identity.privKey, it, members = it.members - me, admins = it.admins - me) }
+            act(gid) { GroupRules.next(keyIn(it), it, members = it.members - me, admins = it.admins - me) }
         }
         wipe(gid)
         // Verschlüsselte Notiz nur an die eigenen Geräte (Semantik wie „für mich löschen“).
