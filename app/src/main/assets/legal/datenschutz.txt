@@ -8,14 +8,14 @@ Diese Hinweise dienen der Transparenz darüber, was die App auf dem Gerät tut u
 
 2. Verarbeitung auf dem Gerät
 Folgende Daten werden ausschließlich lokal auf dem Gerät gespeichert und mit einem Schlüssel aus dem Android Keystore (AES-256-GCM) verschlüsselt:
-- der aus Benutzername und Passwort abgeleitete private Schlüssel und der Benutzername,
+- der aus Benutzername und Passwort abgeleitete private Schlüssel und der Benutzername, nach einem Kontoumzug auch die früheren privaten Schlüssel,
 - Kontakte (öffentliche Schlüssel und selbst vergebene Namen), nur lokal vergebene Anzeigenamen und blockierte Absender,
 - Gruppen (Name, Mitglieder, Admins als signierte Zustände),
 - Nachrichten samt Zustellstatus, die Kennungen gelöschter Nachrichten und der Zwischenspeicher für Medien,
 - das Geheimnis der Zwei-Faktor-Authentifizierung (falls aktiviert),
 - bei eingeschalteter Option „Forward Secrecy“: die privaten Einmal-Schlüssel (PreKeys) und je Kontakt der Zustand der verschlüsselten Sitzung (Double Ratchet). Diese Daten sind auch bei gesperrtem Gerät nutzbar, damit Nachrichten im Hintergrund ankommen,
 - Netzwerkeinstellungen.
-Eigene Sprachaufnahmen liegen nur bis zum Senden bzw. Verwerfen unverschlüsselt im privaten App-Speicher und werden danach gelöscht. Das Passwort selbst wird nicht gespeichert. Alle lokalen Daten werden beim Abmelden oder bei der Deinstallation gelöscht. Es werden keine Backups angelegt.
+Eigene Sprachaufnahmen sowie zum Abspielen entschlüsselte Videos und Sprachnachrichten liegen nur im Arbeitsspeicher, nicht als Datei. Das Passwort selbst wird nicht gespeichert. Alle lokalen Daten werden beim Abmelden oder bei der Deinstallation gelöscht. Es werden keine Backups angelegt.
 
 3. Übertragung an Server Dritter
 Für die dezentrale Kommunikation verbindet sich die App mit Servern, die von unabhängigen Dritten betrieben werden. Die Liste ist voreingestellt und kann in den Einstellungen geändert werden. Für die Datenverarbeitung auf diesen Servern sind deren Betreiber verantwortlich; es gelten deren Datenschutzbestimmungen. Die Server können außerhalb der Europäischen Union betrieben werden. Technisch bedingt werden übertragen:
@@ -24,7 +24,7 @@ a) Nostr-Relays (voreingestellt: relay.damus.io, nos.lol, relay.primal.net, nost
 - IP-Adresse und Verbindungszeitpunkte,
 - der eigene öffentliche Schlüssel (pseudonyme Kennung) bei Abonnements,
 - Ende-zu-Ende-verschlüsselte Nachrichten-Hüllen („Gift Wraps“), die den öffentlichen Schlüssel des Empfängers enthalten, jedoch nicht den Absender, den Inhalt oder den genauen Zeitpunkt,
-- ein verschlüsseltes Konto-Event (Kontakte, blockierte Absender, bestätigte Gruppen, 2FA-Einstellung), das nur mit dem eigenen Schlüssel lesbar ist, aber dem öffentlichen Schlüssel zugeordnet werden kann. Nur lokal vergebene Anzeigenamen (Umbenennen) werden nicht übertragen,
+- ein verschlüsseltes Konto-Event (Kontakte, blockierte Absender, bestätigte Gruppen, übernommene Kontoumzüge von Kontakten, 2FA-Einstellung, nach einem eigenen Kontoumzug die früheren privaten Schlüssel), das nur mit dem eigenen Schlüssel lesbar ist, aber dem öffentlichen Schlüssel zugeordnet werden kann. Nach einem Kontoumzug enthält das Konto-Event der alten Kennung zusätzlich die neue öffentliche Kennung, ebenfalls nur mit dem alten Schlüssel lesbar. Nur lokal vergebene Anzeigenamen (Umbenennen) werden nicht übertragen,
 - ebenso verschlüsselt: Löschhinweise und Lesebestätigungen (siehe d).
 - nur bei eingeschalteter Option „Forward Secrecy“: ein unverschlüsseltes Schlüssel-Event („PreKey-Bundle“) mit öffentlichen Einmal-Schlüsseln, das dem eigenen öffentlichen Schlüssel zugeordnet ist und erkennen lässt, dass die Option genutzt wird. Es enthält keine Kontakte oder Inhalte und wird beim Ausschalten der Option sowie beim Abmelden durch ein leeres Event ersetzt.
 - Bei eingeschaltetem Hintergrundempfang besteht die Verbindung dauerhaft; die Relays sehen dadurch, wann das Gerät online ist.
@@ -42,6 +42,7 @@ d) Gesprächspartner
 - „Für alle löschen“ sendet dem Gesprächspartner die Aufforderung, eine Nachricht zu entfernen. Ob sein Gerät dem folgt, liegt außerhalb der Kontrolle der App; er kann die Nachricht bereits gesehen oder gespeichert haben.
 - In Gruppen erhalten alle aktuellen Mitglieder deine Nachrichten, deinen öffentlichen Schlüssel und die Mitgliederliste. Jede Gruppennachricht wird einzeln für jedes Mitglied verschlüsselt; Relays sehen keine Gruppe. Änderungen an der Gruppe (Einladen, Entfernen, Admins) sind von der handelnden Person signiert und für alle Mitglieder sichtbar.
 - Bei Dateien (nicht bei Fotos und Videos) wird der Dateiname verschlüsselt mitgesendet.
+- Bei einem Kontoumzug (Einstellungen → Kontosicherheit) erhalten alle angenommenen Kontakte verschlüsselt die neue öffentliche Kennung, damit sie den Kontakt übernehmen können.
 - Bei direkten Peer-to-Peer-Anrufen erhält der Gesprächspartner die IP-Adresse. Dies lässt sich durch einen selbst eingetragenen TURN-Server mit der Option „Nur über TURN“ vermeiden; dann erhält der TURN-Betreiber die IP-Adresse.
 
 e) Tor (optional)

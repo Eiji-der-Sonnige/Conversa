@@ -10,14 +10,14 @@ This notice explains what the app does on the device and which data it transmits
 
 2. Processing on the device
 The following data is stored only locally on the device and encrypted with a key from the Android Keystore (AES-256-GCM):
-- the private key derived from username and password, and the username,
+- the private key derived from username and password, and the username; after moving the account, also the previous private keys,
 - contacts (public keys and names you chose yourself), display names set only locally, and blocked senders,
 - groups (name, members, admins as signed states),
 - messages including delivery status, the IDs of deleted messages and the media cache,
 - the two-factor authentication secret (if enabled),
 - with the "forward secrecy" option enabled: the private one-time keys (prekeys) and, per contact, the state of the encrypted session (Double Ratchet). This data can also be used while the device is locked so that messages arrive in the background,
 - network settings.
-Your own voice recordings are stored unencrypted in the app's private storage only until they are sent or discarded and are deleted afterwards. The password itself is not stored. All local data is deleted when you log out or uninstall the app. No backups are created.
+Your own voice recordings, as well as videos and voice messages decrypted for playback, are kept only in memory, not as files. The password itself is not stored. All local data is deleted when you log out or uninstall the app. No backups are created.
 
 3. Transmission to third-party servers
 For decentralized communication, the app connects to servers operated by independent third parties. The list is preset and can be changed in the settings. The operators of these servers are responsible for the data processing on them; their privacy policies apply. The servers may be operated outside the European Union. For technical reasons, the following is transmitted:
@@ -26,7 +26,7 @@ a) Nostr relays (preset: relay.damus.io, nos.lol, relay.primal.net, nostr.mom, r
 - IP address and connection times,
 - your own public key (pseudonymous identifier) for subscriptions,
 - end-to-end encrypted message envelopes ("gift wraps") that contain the recipient's public key, but not the sender, the content or the exact time,
-- an encrypted account event (contacts, blocked senders, confirmed groups, 2FA setting) that can only be read with your own key but can be linked to your public key. Display names set only locally (rename) are not transmitted,
+- an encrypted account event (contacts, blocked senders, confirmed groups, accepted account moves of contacts, 2FA setting, after moving your own account the previous private keys) that can only be read with your own key but can be linked to your public key. After an account move, the account event of the old identifier additionally contains the new public identifier, also readable only with the old key. Display names set only locally (rename) are not transmitted,
 - also encrypted: deletion notices and read receipts (see d).
 - only with the "forward secrecy" option enabled: an unencrypted key event ("prekey bundle") with public one-time keys that is linked to your public key and shows that the option is used. It contains no contacts or content and is replaced by an empty event when the option is turned off or when you log out.
 - With background receiving enabled, the connection is permanent; the relays can therefore see when the device is online.
@@ -44,6 +44,7 @@ d) Chat partners
 - "Delete for everyone" sends the other person a request to remove a message. Whether their device complies is outside the app's control; they may already have seen or saved the message.
 - In groups, all current members receive your messages, your public key and the member list. Every group message is encrypted individually for each member; relays see no group. Changes to the group (inviting, removing, admins) are signed by the person making them and visible to all members.
 - For files (not photos and videos), the file name is sent along, encrypted.
+- When you move your account (settings → account security), all accepted contacts receive your new public identifier, encrypted, so they can take over the contact.
 - In direct peer-to-peer calls, the other person receives your IP address. This can be avoided with a TURN server you enter yourself and the option "TURN only"; the TURN operator then receives the IP address.
 
 e) Tor (optional)
