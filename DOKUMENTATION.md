@@ -748,8 +748,10 @@ die Phasen stehen im Kopf von `DrProbe.kt`, die Ausgabe im Test-XML.
 - **Kein unabhängiges Sicherheits-Audit.** Signaturen und Schlüsselaustausch nutzen libsecp256k1; Argon2, HKDF und
   ChaCha20 kommen aus Bouncy Castle.
 - **APK-Größe** ca. 24 MB (arm64), 19 MB (armeabi-v7a), 25 MB (x86_64), 46 MB (universal).
-- Getestet mit Unit-Tests, im Emulator (Android 17, Release-Build) gegen die Gegenstelle `DrProbe` und vom
-  Projektinhaber auf echten Geräten. Sprachnachrichten wurden im Emulator nur mit stummer Aufnahme geprüft.
+- Getestet mit Unit-Tests und im Emulator (Android 17, Release-Build) gegen die Gegenstelle `DrProbe`. Frühere
+  Versionen hat der Projektinhaber zusätzlich auf echten Geräten getestet; **1.5.0 ist auf echten Handys noch nicht
+  getestet.** Probleme bitte als Issue melden: https://github.com/Eiji-der-Sonnige/Conversa/issues. Sprachnachrichten wurden im Emulator nur mit stummer
+  Aufnahme geprüft.
 
 ---
 

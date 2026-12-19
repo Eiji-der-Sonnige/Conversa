@@ -2,9 +2,13 @@
 
 Alle nennenswerten Änderungen an Conversa. Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
-## [1.5.0] – noch nicht veröffentlicht (Build 11)
+## [1.5.0] – 2026-12-19 (Build 11)
 Forward Secrecy als Option, Gruppenbeitritt nur mit geprüfter Kette, Kontoumzug für ältere Konten und alle offenen
 Härtungen aus der Sicherheitsprüfung (N1–N7, N9, N10).
+
+> **Noch nicht auf echten Handys getestet.** Diese Version wurde mit Unit-Tests und im Emulator (Android 17) gegen
+> eine Testgegenstelle geprüft, aber noch nicht auf echten Geräten. Wenn etwas nicht funktioniert, bitte ein Issue
+> öffnen: https://github.com/Eiji-der-Sonnige/Conversa/issues
 
 > **Bitte alle Geräte und Kontakte aktualisieren.** Gruppeneinladungen aus 1.4.x werden nicht mehr angenommen,
 > Mitglieder mit 1.4.x erfahren nicht, dass sie aus einer Gruppe entfernt wurden, und 1.4.x kennt die
